@@ -20,6 +20,12 @@ final class ReadState {
         persist()
     }
 
+    /// Mark a channel unread (clears its last-read mark).
+    func markUnread(_ channelID: String) {
+        lastRead[channelID] = 0
+        persist()
+    }
+
     /// Whether `channelID` has activity newer than its last-read mark.
     func isUnread(_ channelID: String, latestAt: Date?) -> Bool {
         guard let latestAt else { return false }

@@ -26,6 +26,8 @@ final class ChannelViewModel {
     private let publish: (@Sendable (String) async -> Void)?
     /// Called when the channel is opened (drives read-state).
     var onOpen: (() -> Void)?
+    /// Mark the channel unread (live mode); nil in the offline demo.
+    var onMarkUnread: (() -> Void)?
     private var raw: [Message]
 
     /// pubkey → time their typing indicator expires.

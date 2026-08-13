@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import BuzzCore
 
 /// The channel timeline. Top-level messages only (Slack keeps replies in the
@@ -50,7 +51,8 @@ struct ChannelView: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(vm.timeline.topLevel) { message in
                     VStack(alignment: .leading, spacing: 6) {
-                        MessageRow(vm: vm, message: message, onMention: insertMention)
+                        MessageRow(vm: vm, message: message, onMention: insertMention,
+                                   onReply: { openThread = $0 })
                         if let summary = vm.timeline.summary(forRoot: message.id) {
                             ThreadRepliesRow(vm: vm, summary: summary)
                                 .onTapGesture { openThread = message }
@@ -161,6 +163,8 @@ struct MessageRow: View {
     let message: Message
     /// Tapping the author name inserts an @mention (channel timeline only).
     var onMention: ((String, String) -> Void)? = nil
+    /// Open this message as a thread (channel timeline only).
+    var onReply: ((Message) -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -177,6 +181,29 @@ struct MessageRow: View {
                 ReactionsRow(vm: vm, messageID: message.id)
             }
             Spacer(minLength: 0)
+        }
+        .contextMenu { messageActions }
+    }
+
+    @ViewBuilder private var messageActions: some View {
+        ControlGroup {
+            ForEach(["👍", "❤️", "😂", "🎉"], id: \.self) { emoji in
+                Button { vm.react(to: message.id, emoji: emoji) } label: { Text(emoji) }
+            }
+        }
+        if let onReply {
+            Button { onReply(message) } label: { Label("Reply in thread", systemImage: "arrowshape.turn.up.left") }
+        }
+        Button { UIPasteboard.general.string = message.content } label: {
+            Label("Copy message", systemImage: "doc.on.doc")
+        }
+        Button {
+            UIPasteboard.general.string = "buzz://message?channel=\(vm.channelID)&id=\(message.id)"
+        } label: {
+            Label("Copy link", systemImage: "link")
+        }
+        if let onMarkUnread = vm.onMarkUnread {
+            Button { onMarkUnread() } label: { Label("Mark unread", systemImage: "envelope.badge") }
         }
     }
 

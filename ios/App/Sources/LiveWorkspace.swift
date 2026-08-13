@@ -71,6 +71,7 @@ final class LiveWorkspace {
             publish: { json in try? await client.publish(eventJSON: json) }
         )
         vm.onOpen = { [weak self] in self?.readState.markRead(channel.id) }
+        vm.onMarkUnread = { [weak self] in self?.readState.markUnread(channel.id) }
         vms[channel.id] = vm
         return vm
     }
