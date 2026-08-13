@@ -36,3 +36,19 @@ targets:
       properties:
         UILaunchScreen: {}
         CFBundleDisplayName: Buzz
+  BuzzAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: BuzzApp
+schemes:
+  BuzzApp:
+    build:
+      targets:
+        BuzzApp: all
+        BuzzAppUITests: [test]
+    test:
+      targets:
+        - BuzzAppUITests

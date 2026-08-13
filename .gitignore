@@ -81,3 +81,6 @@ ios/.build/
 ios/.swiftpm/
 ios/App/BuzzApp.xcodeproj/
 ios/App/Generated/
+
+# iOS app local build/deriveddata
+ios/App/.ddp/

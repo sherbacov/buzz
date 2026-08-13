@@ -6,7 +6,7 @@ import Foundation
 /// an `e` tag marked `root` or `reply`; ``threadRootID`` is the thread it
 /// belongs to (the `root`-marked id, or — for a flat/direct reply — the single
 /// `reply`-marked id). Top-level messages have `threadRootID == nil`.
-public struct Message: Identifiable, Sendable, Equatable {
+public struct Message: Identifiable, Sendable, Equatable, Hashable {
     public let id: String
     public let pubkey: String
     public let content: String
@@ -14,6 +14,23 @@ public struct Message: Identifiable, Sendable, Equatable {
     public let channelID: String?
     /// The thread this message replies into, or `nil` for a top-level message.
     public let threadRootID: String?
+
+    /// Memberwise initializer — useful for seed/mock data and previews.
+    public init(
+        id: String,
+        pubkey: String,
+        content: String,
+        createdAt: Date,
+        channelID: String?,
+        threadRootID: String?
+    ) {
+        self.id = id
+        self.pubkey = pubkey
+        self.content = content
+        self.createdAt = createdAt
+        self.channelID = channelID
+        self.threadRootID = threadRootID
+    }
 
     /// Decode from an event JSON string. Returns `nil` if the JSON isn't a
     /// well-formed event object.
