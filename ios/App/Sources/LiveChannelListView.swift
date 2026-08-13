@@ -6,6 +6,7 @@ struct LiveChannelListView: View {
     @Environment(AppModel.self) private var model
     @State private var workspace: LiveWorkspace
     @State private var path: [ChannelMeta] = []
+    @State private var showAddCommunity = false
 
     init(identity: BuzzIdentity, relayURL: URL) {
         _workspace = State(initialValue: LiveWorkspace(identity: identity, relayURL: relayURL))
@@ -33,17 +34,18 @@ struct LiveChannelListView: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("Channels")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ChannelMeta.self) { channel in
                 ChannelView(vm: workspace.viewModel(for: channel))
             }
             .toolbar {
+                ToolbarItem(placement: .principal) { communitySwitcher }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if let npub = model.identity?.npub { Text(npub) }
                         Button("Leave community") {
                             workspace.stop()
-                            model.leaveLive()
+                            model.leaveCurrent()
                         }
                         Button("Forget identity", role: .destructive) {
                             workspace.stop()
@@ -54,6 +56,7 @@ struct LiveChannelListView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showAddCommunity) { AddCommunityView() }
         }
         .task { workspace.start() }
         .onChange(of: workspace.connected) { _, connected in
@@ -62,6 +65,70 @@ struct LiveChannelListView: View {
                path.isEmpty,
                let channel = workspace.channels.first(where: { $0.name == "dev-rage" }) ?? workspace.channels.first {
                 path = [channel]
+            }
+        }
+    }
+
+    private var communitySwitcher: some View {
+        Menu {
+            ForEach(model.communities) { community in
+                Button { switchTo(community) } label: {
+                    Label(community.name,
+                          systemImage: community.id == model.currentCommunity?.id ? "checkmark" : "number")
+                }
+            }
+            Divider()
+            Button { showAddCommunity = true } label: { Label("Add community…", systemImage: "plus") }
+        } label: {
+            HStack(spacing: 4) {
+                Text(model.currentCommunity?.name ?? "Community").font(.headline)
+                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityIdentifier("communitySwitcher")
+    }
+
+    private func switchTo(_ community: Community) {
+        guard community.id != model.currentCommunity?.id else { return }
+        workspace.stop()
+        model.switchTo(community)
+    }
+}
+
+/// Sheet for joining another community by invite link.
+struct AddCommunityView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var invite = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Invite link") {
+                    TextField("https://…/invite/v2.…", text: $invite)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .accessibilityIdentifier("inviteField")
+                }
+                if let error = model.errorMessage {
+                    Text(error).foregroundStyle(.red).font(.footnote)
+                }
+            }
+            .navigationTitle("Add community")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Join") {
+                        Task {
+                            await model.joinLive(invite: invite)
+                            if model.errorMessage == nil { dismiss() }
+                        }
+                    }
+                    .disabled(invite.isEmpty || model.joining)
+                }
             }
         }
     }

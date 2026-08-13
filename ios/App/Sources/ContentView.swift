@@ -7,8 +7,10 @@ struct ContentView: View {
     var body: some View {
         if model.identity == nil {
             OnboardingView()
-        } else if let relayURL = model.liveRelayURL, let identity = model.identity {
+        } else if let relayURL = model.currentRelayURL, let identity = model.identity {
+            // .id forces a fresh LiveWorkspace when the community changes.
             LiveChannelListView(identity: identity, relayURL: relayURL)
+                .id(relayURL)
         } else if model.demoMode, let identity = model.identity {
             ChannelListView(identity: identity)
         } else {
@@ -86,7 +88,7 @@ struct ModePickerView: View {
         .task {
             // Screenshot hook: auto-join the live community.
             if ProcessInfo.processInfo.arguments.contains("-uitestJoinLive"),
-               model.liveRelayURL == nil, !model.joining {
+               model.currentRelayURL == nil, !model.joining {
                 await model.joinLive()
             }
         }
