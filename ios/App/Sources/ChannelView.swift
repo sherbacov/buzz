@@ -19,10 +19,16 @@ struct ChannelView: View {
         .navigationDestination(item: $openThread) { root in
             ThreadView(vm: vm, root: root)
         }
+        .onChange(of: vm.timeline) {
+            // Screenshot/UI-test hook: open the first thread that has replies.
+            if ProcessInfo.processInfo.arguments.contains("-uitestOpenThread"), openThread == nil {
+                openThread = vm.timeline.topLevel.first { vm.timeline.summary(forRoot: $0.id) != nil }
+            }
+        }
         .onAppear {
-            // Screenshot/UI-test hook: deep-link straight into the seeded thread.
-            if ProcessInfo.processInfo.arguments.contains("-uitestOpenThread") {
-                openThread = vm.timeline.topLevel.first { $0.id == Seed.deployRootID }
+            if ProcessInfo.processInfo.arguments.contains("-uitestOpenThread"), openThread == nil {
+                openThread = vm.timeline.topLevel.first { vm.timeline.summary(forRoot: $0.id) != nil }
+                    ?? vm.timeline.topLevel.first { $0.id == Seed.deployRootID }
             }
         }
     }
@@ -72,7 +78,7 @@ struct MessageRow: View {
                     Text(message.createdAt, format: .dateTime.hour().minute())
                         .font(.caption2).foregroundStyle(.secondary)
                 }
-                Text(message.content).font(.body)
+                MarkdownText(text: message.content).font(.body)
             }
             Spacer(minLength: 0)
         }
