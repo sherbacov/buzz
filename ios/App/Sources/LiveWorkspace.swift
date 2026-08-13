@@ -91,10 +91,14 @@ final class LiveWorkspace {
                 }
             } else if sub == "profiles" {
                 if let profile = Profile(eventJSON: json) { profiles.ingest(profile) }
-            } else if sub == "agents" {
-                if let pubkey = Self.pubkey(fromJSON: json) {
-                    agents.add(pubkey)
-                    await resolveProfile(for: pubkey) // fetch the agent's name/avatar
+            } else if sub.hasPrefix("members-") {
+                let channelID = String(sub.dropFirst("members-".count))
+                if let members = ChannelMembership.parse(eventJSON: json) {
+                    vms[channelID]?.addMembers(members.map(\.pubkey))
+                    for member in members {
+                        if member.isBot { agents.add(member.pubkey) }
+                        await resolveProfile(for: member.pubkey) // name/avatar
+                    }
                 }
             } else if sub == "reactions" {
                 if let reaction = Reaction(eventJSON: json),
@@ -120,14 +124,18 @@ final class LiveWorkspace {
             if sub == "disc" {
                 channels.sort { $0.name < $1.name }
                 connected = true
-                // Discover mentionable agents (kind:10100) across the community.
-                await client.subscribe(id: "agents", filtersJSON: "[{\"kinds\":[10100]}]")
-                // Eagerly create each channel's VM and subscribe to its messages.
+                // Eagerly create each channel's VM and subscribe to its
+                // messages, members (kind:39002 → mentionable users + agents),
+                // and typing indicators.
                 for channel in channels {
                     _ = viewModel(for: channel)
                     await client.subscribe(
                         id: channel.id,
                         filtersJSON: "[{\"kinds\":[9],\"#h\":[\"\(channel.id)\"],\"limit\":100}]"
+                    )
+                    await client.subscribe(
+                        id: "members-\(channel.id)",
+                        filtersJSON: "[{\"kinds\":[39002],\"#h\":[\"\(channel.id)\"]}]"
                     )
                     await client.subscribe(
                         id: "typing-\(channel.id)",

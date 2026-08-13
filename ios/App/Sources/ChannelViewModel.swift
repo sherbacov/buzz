@@ -36,6 +36,8 @@ final class ChannelViewModel {
     private(set) var timeline: ChannelTimeline
     /// messageID → emoji → set of reactor pubkeys.
     private(set) var reactions: [String: [String: Set<String>]] = [:]
+    /// Channel member pubkeys (kind:39002) — mentionable even without posting.
+    private(set) var members: Set<String> = []
 
     init(
         identity: BuzzIdentity,
@@ -119,6 +121,10 @@ final class ChannelViewModel {
     /// registry and are included even if they've never posted.
     func mentionCandidates(_ query: String) -> [MentionCandidate] {
         var names: [String: String] = [:]
+        // Channel members (incl. agents) — mentionable even without posting.
+        for pubkey in members {
+            names[pubkey] = profiles?.name(for: pubkey) ?? directory[pubkey]?.name ?? String(pubkey.prefix(8))
+        }
         if let profiles {
             for (pubkey, profile) in profiles.profiles {
                 if let name = profile.name { names[pubkey] = name }
@@ -131,6 +137,7 @@ final class ChannelViewModel {
                 names[pubkey] = profiles?.name(for: pubkey) ?? String(pubkey.prefix(8))
             }
         }
+        names.removeValue(forKey: myPubkey)
 
         let q = query.lowercased()
         return names
@@ -173,6 +180,11 @@ final class ChannelViewModel {
     func ingest(_ message: Message) {
         raw.append(message)
         timeline = ChannelTimeline(raw)
+    }
+
+    /// Record channel members (kind:39002) for @mention suggestions.
+    func addMembers(_ pubkeys: [String]) {
+        members.formUnion(pubkeys)
     }
 
     // MARK: - Reactions

@@ -230,19 +230,35 @@ final class RelayLiveTests: XCTestCase {
 
         let client = RelayClient(relayURL: parsed.relayURL, signer: BuzzSigner(secret: identity.secretHex))
         await client.start()
-        await client.subscribe(id: "agents", filtersJSON: "[{\"kinds\":[10100]}]")
+        await client.subscribe(id: "disc", filtersJSON: "[{\"kinds\":[39000]}]")
 
-        var agentPubkeys: [String] = []
+        var devRageID: String?
         _ = await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 for await event in client.events {
-                    if case .event(let sub, let json) = event, sub == "agents",
-                       let data = json.data(using: .utf8),
-                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       let pubkey = obj["pubkey"] as? String {
-                        agentPubkeys.append(pubkey)
+                    switch event {
+                    case .event(let sub, let json):
+                        if sub == "disc", devRageID == nil, let m = ChannelMeta(eventJSON: json), m.name == "dev-rage" {
+                            devRageID = m.id
+                        } else if sub == "members" {
+                            // Parse kind:39002 p-tags with roles.
+                            if let data = json.data(using: .utf8),
+                               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                               let tags = obj["tags"] as? [[String]] {
+                                for tag in tags where tag.first == "p" && tag.count >= 2 {
+                                    let role = tag.count >= 4 ? tag[3] : "member"
+                                    print("MEMBER \(String(tag[1].prefix(8))) role=\(role)")
+                                }
+                            }
+                        }
+                    case .eose(let sub):
+                        if sub == "disc", let id = devRageID {
+                            await client.subscribe(id: "members", filtersJSON: "[{\"kinds\":[39002],\"#h\":[\"\(id)\"]}]")
+                        } else if sub == "members" {
+                            return
+                        }
+                    default: break
                     }
-                    if case .eose(let sub) = event, sub == "agents" { return }
                 }
             }
             group.addTask { try? await Task.sleep(nanoseconds: 10_000_000_000) }
@@ -250,7 +266,5 @@ final class RelayLiveTests: XCTestCase {
             group.cancelAll()
         }
         await client.stop()
-
-        print("LIVE agents (kind:10100) → \(agentPubkeys.count): \(agentPubkeys.map { String($0.prefix(8)) })")
     }
 }

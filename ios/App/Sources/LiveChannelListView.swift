@@ -60,7 +60,7 @@ struct LiveChannelListView: View {
             // Screenshot hook: deep-link into a channel once connected.
             if connected, ProcessInfo.processInfo.arguments.contains("-uitestOpenLiveChannel"),
                path.isEmpty,
-               let channel = workspace.channels.first(where: { $0.name == "general" }) ?? workspace.channels.first {
+               let channel = workspace.channels.first(where: { $0.name == "dev-rage" }) ?? workspace.channels.first {
                 path = [channel]
             }
         }
