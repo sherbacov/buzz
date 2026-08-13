@@ -16,6 +16,7 @@ import {
 } from "@/shared/lib/platform";
 import type { CustomEmoji } from "@/shared/lib/remarkCustomEmoji";
 
+import { restoreTrailingSpace } from "./composerTrailingSpace";
 import { resolveLinkAt, type LinkSelectionInfo } from "./resolveLinkAt";
 
 export type { LinkSelectionInfo } from "./resolveLinkAt";
@@ -763,6 +764,12 @@ export function useRichTextEditor({
       editor
         .chain()
         .setContent(markdown, { emitUpdate: false })
+        // Markdown parsing trims the trailing space, which would leave the
+        // caret glued to a restored "@agent " mention. See restoreTrailingSpace.
+        .command(({ tr }) => {
+          restoreTrailingSpace(tr, markdown);
+          return true;
+        })
         .focus("end")
         .run();
     },
