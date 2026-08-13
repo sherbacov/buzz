@@ -88,46 +88,67 @@ struct MessageRow: View {
             }
             Spacer(minLength: 0)
         }
-        .contextMenu {
-            ForEach(ReactionsRow.palette, id: \.self) { emoji in
-                Button { vm.react(to: message.id, emoji: emoji) } label: { Text("\(emoji)  React") }
-            }
-        }
     }
 }
 
-/// Existing reaction pills under a message. Tap a pill to add that emoji; the
-/// context menu on the message adds new ones.
+/// Reaction pills under a message plus an iMessage-style horizontal emoji
+/// picker (a popover, not a dropdown list).
 struct ReactionsRow: View {
     let vm: ChannelViewModel
     let messageID: String
     static let palette = ["👍", "❤️", "😂", "🎉", "🚀", "👀", "🙏"]
 
+    @State private var showPicker = false
+
     var body: some View {
         let pills = vm.reactionPills(for: messageID)
-        if !pills.isEmpty {
-            HStack(spacing: 6) {
-                ForEach(pills, id: \.emoji) { pill in
-                    Button { vm.react(to: messageID, emoji: pill.emoji) } label: {
-                        HStack(spacing: 3) {
-                            Text(pill.emoji).font(.footnote)
-                            Text("\(pill.count)").font(.caption2).foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(
-                            Capsule().fill(pill.mine
-                                ? Color.accentColor.opacity(0.18)
-                                : Color(uiColor: .secondarySystemBackground))
-                        )
-                        .overlay(
-                            pill.mine ? Capsule().strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1) : nil
-                        )
+        HStack(spacing: 6) {
+            ForEach(pills, id: \.emoji) { pill in
+                Button { vm.react(to: messageID, emoji: pill.emoji) } label: {
+                    HStack(spacing: 3) {
+                        Text(pill.emoji).font(.footnote)
+                        Text("\(pill.count)").font(.caption2).foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(
+                        Capsule().fill(pill.mine
+                            ? Color.accentColor.opacity(0.18)
+                            : Color(uiColor: .secondarySystemBackground))
+                    )
+                    .overlay(
+                        pill.mine ? Capsule().strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1) : nil
+                    )
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("pill-\(pill.emoji)")
             }
-            .padding(.top, 2)
+
+            Button { showPicker = true } label: {
+                Image(systemName: "face.smiling")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Capsule().fill(Color(uiColor: .secondarySystemBackground)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("addReaction")
+            .popover(isPresented: $showPicker) {
+                HStack(spacing: 10) {
+                    ForEach(Self.palette, id: \.self) { emoji in
+                        Button {
+                            vm.react(to: messageID, emoji: emoji)
+                            showPicker = false
+                        } label: {
+                            Text(emoji).font(.title2)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("react-\(emoji)")
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .presentationCompactAdaptation(.popover)
+            }
         }
+        .padding(.top, 2)
     }
 }
 

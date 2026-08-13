@@ -18,16 +18,18 @@ final class ReactionFlowUITests: XCTestCase {
         XCTAssertTrue(engineering.waitForExistence(timeout: 5))
         engineering.tap()
 
-        let message = app.staticTexts["Standup in 5."]
-        XCTAssertTrue(message.waitForExistence(timeout: 5))
-        message.press(forDuration: 1.0)
+        XCTAssertTrue(app.staticTexts["Standup in 5."].waitForExistence(timeout: 5))
 
-        let react = app.buttons["👍  React"]
-        XCTAssertTrue(react.waitForExistence(timeout: 5))
-        react.tap()
+        // Open the horizontal emoji picker and pick 👍.
+        let add = app.buttons["addReaction"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
 
-        // The reaction pill (emoji + count) appears under the message.
-        XCTAssertTrue(app.staticTexts["👍"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["1"].waitForExistence(timeout: 5))
+        let thumb = app.buttons["react-👍"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 5))
+        thumb.tap()
+
+        // The reaction pill appears under the message.
+        XCTAssertTrue(app.buttons["pill-👍"].firstMatch.waitForExistence(timeout: 5))
     }
 }
