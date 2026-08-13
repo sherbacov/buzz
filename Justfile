@@ -156,11 +156,16 @@ _ensure-sidecar-stubs:
     TARGET=$(rustc -vV | sed -n 's|host: ||p')
     mkdir -p desktop/src-tauri/binaries
     SIDECARS=(buzz-acp buzz-agent buzz-dev-mcp git-credential-nostr buzz)
-    if [[ "$TARGET" != *windows* ]]; then
+    # Tauri resolves externalBin to `<name>-<target>.exe` on Windows, so a stub
+    # without the extension leaves the build failing on a missing resource path.
+    EXT=""
+    if [[ "$TARGET" == *windows* ]]; then
+        EXT=".exe"
+    else
         SIDECARS+=(buzz-backend-kubernetes)
     fi
     for bin in "${SIDECARS[@]}"; do
-        touch "desktop/src-tauri/binaries/${bin}-${TARGET}"
+        touch "desktop/src-tauri/binaries/${bin}-${TARGET}${EXT}"
     done
 
 # Ensure Docker dev services (Postgres, Redis, etc.) are running and healthy
@@ -250,14 +255,18 @@ desktop-release-build target="aarch64-apple-darwin":
     set -euo pipefail
     TARGET={{target}}
     mkdir -p desktop/src-tauri/binaries
-    touch "desktop/src-tauri/binaries/buzz-acp-$TARGET"
-    touch "desktop/src-tauri/binaries/buzz-agent-$TARGET"
-    if [[ "$TARGET" != *windows* ]]; then
+    # Windows sidecars carry the .exe suffix Tauri resolves externalBin to.
+    EXT=""
+    if [[ "$TARGET" == *windows* ]]; then
+        EXT=".exe"
+    else
         touch "desktop/src-tauri/binaries/buzz-backend-kubernetes-$TARGET"
     fi
-    touch "desktop/src-tauri/binaries/buzz-dev-mcp-$TARGET"
-    touch "desktop/src-tauri/binaries/git-credential-nostr-$TARGET"
-    touch "desktop/src-tauri/binaries/buzz-$TARGET"
+    touch "desktop/src-tauri/binaries/buzz-acp-${TARGET}${EXT}"
+    touch "desktop/src-tauri/binaries/buzz-agent-${TARGET}${EXT}"
+    touch "desktop/src-tauri/binaries/buzz-dev-mcp-${TARGET}${EXT}"
+    touch "desktop/src-tauri/binaries/git-credential-nostr-${TARGET}${EXT}"
+    touch "desktop/src-tauri/binaries/buzz-${TARGET}${EXT}"
     pnpm install
     cd {{desktop_dir}} && pnpm tauri build --features mesh-llm --target {{target}}
 
@@ -497,12 +506,23 @@ desktop-standalone *ARGS: _ensure-sidecar-stubs
     #!/usr/bin/env bash
     set -euo pipefail
     export PATH="{{justfile_directory()}}/bin:$PATH"
-    cargo build -p buzz-acp -p buzz-agent -p buzz-backend-kubernetes -p buzz-dev-mcp -p buzz-cli -p git-credential-nostr
     TARGET=$(rustc -vV | sed -n 's|host: ||p')
+    # buzz-backend-kubernetes has no Windows sidecar (see tauri.windows.conf.json),
+    # and Tauri resolves externalBin to `<name>-<target>.exe` there.
+    SIDECARS=(buzz-acp buzz-agent buzz-dev-mcp git-credential-nostr buzz)
+    PACKAGES=(-p buzz-acp -p buzz-agent -p buzz-dev-mcp -p buzz-cli -p git-credential-nostr)
+    EXT=""
+    if [[ "$TARGET" == *windows* ]]; then
+        EXT=".exe"
+    else
+        SIDECARS+=(buzz-backend-kubernetes)
+        PACKAGES+=(-p buzz-backend-kubernetes)
+    fi
+    cargo build "${PACKAGES[@]}"
     TARGET_DIR=$(cargo metadata --format-version 1 --no-deps | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).target_directory")
-    for bin in buzz-acp buzz-agent buzz-backend-kubernetes buzz-dev-mcp git-credential-nostr buzz; do
-        cp "${TARGET_DIR}/debug/${bin}" "desktop/src-tauri/binaries/${bin}-${TARGET}"
-        chmod +x "desktop/src-tauri/binaries/${bin}-${TARGET}"
+    for bin in "${SIDECARS[@]}"; do
+        cp "${TARGET_DIR}/debug/${bin}${EXT}" "desktop/src-tauri/binaries/${bin}-${TARGET}${EXT}"
+        chmod +x "desktop/src-tauri/binaries/${bin}-${TARGET}${EXT}"
     done
     cd {{desktop_dir}}
     [[ -d node_modules ]] || pnpm install
