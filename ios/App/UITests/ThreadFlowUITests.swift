@@ -16,6 +16,11 @@ final class ThreadFlowUITests: XCTestCase {
         XCTAssertTrue(create.waitForExistence(timeout: 5))
         create.tap()
 
+        // Mode picker → offline demo.
+        let demo = app.buttons["enterDemo"]
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        demo.tap()
+
         // Channel list → open #engineering.
         let engineering = app.buttons["channel-engineering"]
         XCTAssertTrue(engineering.waitForExistence(timeout: 5))

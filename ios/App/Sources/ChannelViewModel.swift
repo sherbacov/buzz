@@ -4,9 +4,12 @@ import BuzzCore
 
 /// Drives a single channel: holds the message set, derives a ``ChannelTimeline``
 /// (top-level vs. per-thread), and composes new messages/replies through the
-/// Rust core (`BuzzSigner`). Seeded with mock content; posting is real signing.
+/// Rust core (`BuzzSigner`).
 ///
-/// When the live path lands, `ingest(_:)` is what `RelayClient.events` feeds.
+/// Works in two modes:
+/// - **seed** (offline demo): no `publish` sink; posts stay local.
+/// - **live**: `publish` sends the signed event to the relay, and
+///   `ingest(_:)` is fed by `RelayClient.events`.
 @MainActor
 @Observable
 final class ChannelViewModel {
@@ -15,19 +18,38 @@ final class ChannelViewModel {
     let myPubkey: String
 
     private let signer: BuzzSigner
-    private var directory: [String: Person]
+    private let directory: [String: Person]
+    private let publish: (@Sendable (String) async -> Void)?
     private var raw: [Message]
 
     private(set) var timeline: ChannelTimeline
 
-    init(identity: BuzzIdentity, channel: Channel) {
-        self.channelID = channel.id
-        self.channelName = channel.name
+    init(
+        identity: BuzzIdentity,
+        channelID: String,
+        channelName: String,
+        seed: [Message] = [],
+        directory: [String: Person] = Seed.directory,
+        publish: (@Sendable (String) async -> Void)? = nil
+    ) {
+        self.channelID = channelID
+        self.channelName = channelName
         self.myPubkey = identity.publicHex
         self.signer = BuzzSigner(secret: identity.secretHex)
-        self.directory = Seed.directory
-        self.raw = channel.seed
-        self.timeline = ChannelTimeline(channel.seed)
+        self.directory = directory
+        self.publish = publish
+        self.raw = seed
+        self.timeline = ChannelTimeline(seed)
+    }
+
+    /// Convenience for the seeded demo workspace.
+    convenience init(identity: BuzzIdentity, channel: Channel) {
+        self.init(
+            identity: identity,
+            channelID: channel.id,
+            channelName: channel.name,
+            seed: channel.seed
+        )
     }
 
     // MARK: - Display
@@ -49,7 +71,7 @@ final class ChannelViewModel {
         guard !text.isEmpty,
               let json = try? signer.channelMessage(channelID: channelID, content: text),
               let message = Message(eventJSON: json) else { return }
-        ingest(message)
+        send(message, json)
     }
 
     func reply(toRoot rootID: String, _ content: String) {
@@ -57,7 +79,15 @@ final class ChannelViewModel {
         guard !text.isEmpty,
               let json = try? signer.reply(channelID: channelID, content: text, rootID: rootID),
               let message = Message(eventJSON: json) else { return }
+        send(message, json)
+    }
+
+    /// Optimistically show the message, then publish it to the relay (live mode).
+    private func send(_ message: Message, _ json: String) {
         ingest(message)
+        if let publish {
+            Task { await publish(json) }
+        }
     }
 
     /// Merge one message into the timeline (dedup handled by ``ChannelTimeline``).

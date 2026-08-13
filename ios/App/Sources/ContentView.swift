@@ -5,10 +5,14 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if let identity = model.identity {
+        if model.identity == nil {
+            OnboardingView()
+        } else if let relayURL = model.liveRelayURL, let identity = model.identity {
+            LiveChannelListView(identity: identity, relayURL: relayURL)
+        } else if model.demoMode, let identity = model.identity {
             ChannelListView(identity: identity)
         } else {
-            OnboardingView()
+            ModePickerView()
         }
     }
 }
@@ -37,5 +41,54 @@ struct OnboardingView: View {
             }
         }
         .padding(32)
+    }
+}
+
+/// After an identity exists: join the live community or explore the offline demo.
+struct ModePickerView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            Text("Choose a workspace").font(.title2).fontWeight(.bold)
+
+            Button {
+                Task { await model.joinLive() }
+            } label: {
+                HStack {
+                    if model.joining { ProgressView().tint(.white) }
+                    Text(model.joining ? "Joining…" : "Join dgtlnet.com (live)")
+                        .fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(model.joining)
+            .accessibilityIdentifier("joinLive")
+
+            Button {
+                model.demoMode = true
+            } label: {
+                Text("Explore demo (offline)").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("enterDemo")
+
+            if let error = model.errorMessage {
+                Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+            }
+            Spacer()
+            Button("Forget identity", role: .destructive) { model.forgetIdentity() }
+                .font(.footnote)
+        }
+        .padding(32)
+        .task {
+            // Screenshot hook: auto-join the live community.
+            if ProcessInfo.processInfo.arguments.contains("-uitestJoinLive"),
+               model.liveRelayURL == nil, !model.joining {
+                await model.joinLive()
+            }
+        }
     }
 }
