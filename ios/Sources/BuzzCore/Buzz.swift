@@ -99,6 +99,11 @@ public struct BuzzSigner: Sendable {
         )
     }
 
+    /// Build + sign a NIP-25 reaction (kind 7) to `targetID`. Returns event JSON.
+    public func reaction(to targetID: String, emoji: String) throws -> String {
+        try signReaction(secret: secret, targetEventId: targetID, emoji: emoji)
+    }
+
     /// Build + sign a NIP-42 auth event answering a relay challenge.
     public func authEvent(challenge: String, relayURL: String) throws -> String {
         try signAuthEvent(secret: secret, challenge: challenge, relayUrl: relayURL)

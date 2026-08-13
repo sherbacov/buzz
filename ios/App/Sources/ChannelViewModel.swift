@@ -26,6 +26,8 @@ final class ChannelViewModel {
     private var raw: [Message]
 
     private(set) var timeline: ChannelTimeline
+    /// messageID → emoji → set of reactor pubkeys.
+    private(set) var reactions: [String: [String: Set<String>]] = [:]
 
     init(
         identity: BuzzIdentity,
@@ -113,5 +115,30 @@ final class ChannelViewModel {
     func ingest(_ message: Message) {
         raw.append(message)
         timeline = ChannelTimeline(raw)
+    }
+
+    // MARK: - Reactions
+
+    /// React to a message; signs (Rust core), shows optimistically, publishes.
+    func react(to messageID: String, emoji: String) {
+        guard let json = try? signer.reaction(to: messageID, emoji: emoji),
+              let reaction = Reaction(eventJSON: json) else { return }
+        ingestReaction(reaction)
+        if let publish {
+            Task { await publish(json) }
+        }
+    }
+
+    func ingestReaction(_ reaction: Reaction) {
+        reactions[reaction.targetID, default: [:]][reaction.emoji, default: []].insert(reaction.pubkey)
+    }
+
+    /// Aggregated pills for a message: emoji, count, and whether I reacted.
+    /// Ordered by count desc, then emoji.
+    func reactionPills(for messageID: String) -> [(emoji: String, count: Int, mine: Bool)] {
+        guard let byEmoji = reactions[messageID] else { return [] }
+        return byEmoji
+            .map { (emoji: $0.key, count: $0.value.count, mine: $0.value.contains(myPubkey)) }
+            .sorted { ($0.count, $1.emoji) > ($1.count, $0.emoji) }
     }
 }

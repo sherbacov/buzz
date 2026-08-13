@@ -30,6 +30,11 @@ struct ChannelView: View {
                 openThread = vm.timeline.topLevel.first { vm.timeline.summary(forRoot: $0.id) != nil }
                     ?? vm.timeline.topLevel.first { $0.id == Seed.deployRootID }
             }
+            if ProcessInfo.processInfo.arguments.contains("-uitestReact") {
+                let top = vm.timeline.topLevel
+                if let first = top.first { vm.react(to: first.id, emoji: "❤️"); vm.react(to: first.id, emoji: "🎉") }
+                if top.count > 1 { vm.react(to: top[1].id, emoji: "🚀") }
+            }
         }
     }
 
@@ -79,8 +84,49 @@ struct MessageRow: View {
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 MarkdownText(text: message.content).font(.body)
+                ReactionsRow(vm: vm, messageID: message.id)
             }
             Spacer(minLength: 0)
+        }
+        .contextMenu {
+            ForEach(ReactionsRow.palette, id: \.self) { emoji in
+                Button { vm.react(to: message.id, emoji: emoji) } label: { Text("\(emoji)  React") }
+            }
+        }
+    }
+}
+
+/// Existing reaction pills under a message. Tap a pill to add that emoji; the
+/// context menu on the message adds new ones.
+struct ReactionsRow: View {
+    let vm: ChannelViewModel
+    let messageID: String
+    static let palette = ["👍", "❤️", "😂", "🎉", "🚀", "👀", "🙏"]
+
+    var body: some View {
+        let pills = vm.reactionPills(for: messageID)
+        if !pills.isEmpty {
+            HStack(spacing: 6) {
+                ForEach(pills, id: \.emoji) { pill in
+                    Button { vm.react(to: messageID, emoji: pill.emoji) } label: {
+                        HStack(spacing: 3) {
+                            Text(pill.emoji).font(.footnote)
+                            Text("\(pill.count)").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(
+                            Capsule().fill(pill.mine
+                                ? Color.accentColor.opacity(0.18)
+                                : Color(uiColor: .secondarySystemBackground))
+                        )
+                        .overlay(
+                            pill.mine ? Capsule().strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1) : nil
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 2)
         }
     }
 }

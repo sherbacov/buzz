@@ -23,6 +23,8 @@ final class LiveWorkspace {
     private var vms: [String: ChannelViewModel] = [:]
     private var consumer: Task<Void, Never>?
     private var knownAuthors: Set<String> = []
+    private var messageChannel: [String: String] = [:]
+    private var reactionTargets: Set<String> = []
 
     init(identity: BuzzIdentity, relayURL: URL) {
         self.identity = identity
@@ -79,9 +81,17 @@ final class LiveWorkspace {
                 }
             } else if sub == "profiles" {
                 if let profile = Profile(eventJSON: json) { profiles.ingest(profile) }
+            } else if sub == "reactions" {
+                if let reaction = Reaction(eventJSON: json),
+                   let channel = messageChannel[reaction.targetID],
+                   let vm = vms[channel] {
+                    vm.ingestReaction(reaction)
+                }
             } else if let vm = vms[sub], let message = Message(eventJSON: json) {
                 vm.ingest(message)
+                messageChannel[message.id] = sub
                 await resolveProfile(for: message.pubkey)
+                await resolveReactions(for: message.id)
             }
         case .eose(let sub):
             if sub == "disc" {
@@ -108,6 +118,15 @@ final class LiveWorkspace {
         knownAuthors.insert(pubkey)
         let authors = knownAuthors.map { "\"\($0)\"" }.joined(separator: ",")
         await client.subscribe(id: "profiles", filtersJSON: "[{\"kinds\":[0],\"authors\":[\(authors)]}]")
+    }
+
+    /// Subscribe to reactions (kind 7) targeting the messages we've seen. The
+    /// `reactions` subscription is re-sent with the growing `#e` target set.
+    private func resolveReactions(for messageID: String) async {
+        guard !reactionTargets.contains(messageID) else { return }
+        reactionTargets.insert(messageID)
+        let ids = reactionTargets.map { "\"\($0)\"" }.joined(separator: ",")
+        await client.subscribe(id: "reactions", filtersJSON: "[{\"kinds\":[7],\"#e\":[\(ids)]}]")
     }
 }
 
