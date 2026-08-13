@@ -1,14 +1,20 @@
 import Foundation
 
-/// A minimal, native NIP-01 / NIP-42 relay client built on
-/// `URLSessionWebSocketTask`.
+/// A native NIP-01 / NIP-42 relay client and subscription manager built on a
+/// pluggable ``RelayTransport`` (production: `URLSessionWebSocketTask`).
 ///
-/// This is the "socket lifecycle lives in Swift" half of the architecture: the
-/// Rust core signs and verifies bytes, Swift owns the connection. It is a
-/// deliberately small skeleton — connect, authenticate, subscribe, publish —
-/// meant to grow into the full subscription manager (reconnect/backoff, EOSE
-/// routing, rate-limit handling) that the Flutter `relay_session.dart`
-/// currently provides.
+/// This is the "socket lifecycle lives in Swift" half of the architecture — the
+/// Rust core signs/verifies bytes, this owns the connection. It covers what the
+/// Flutter `relay_session.dart` provides:
+///
+/// - a reconnect supervisor with exponential backoff,
+/// - a subscription registry that is **re-established after every reconnect**,
+/// - multiplexed `REQ` routing (many concurrent subscriptions),
+/// - per-subscription `EOSE` (stored → live boundary),
+/// - lazy NIP-42 auth: when the relay issues an `AUTH` challenge we sign it
+///   with the Rust core and re-send subscriptions (so p-gated reads succeed).
+///
+/// Inbound activity is delivered as an ``AsyncStream`` of ``SubscriptionEvent``.
 public actor RelayClient {
     public enum State: Sendable, Equatable {
         case disconnected
@@ -17,110 +23,163 @@ public actor RelayClient {
         case authenticated
     }
 
-    public enum RelayError: Error {
+    public enum RelayError: Error, Equatable {
         case notConnected
         case encoding
-        case socket(String)
     }
 
-    /// Called with each event's JSON as it arrives on any live subscription.
-    public typealias EventHandler = @Sendable (_ subscriptionID: String, _ eventJSON: String) -> Void
+    /// One inbound occurrence on a live subscription.
+    public enum SubscriptionEvent: Sendable, Equatable {
+        /// A stored or live event arrived (`eventJSON` is the full signed event).
+        case event(subscriptionID: String, eventJSON: String)
+        /// End of stored events for a subscription — the live tail begins now.
+        case eose(subscriptionID: String)
+        /// The relay closed a subscription (`reason` may be empty).
+        case closed(subscriptionID: String, reason: String)
+    }
 
-    private let relayURL: URL
+    private let url: URL
     private let signer: BuzzSigner
-    private let session: URLSession
-    private var task: URLSessionWebSocketTask?
-    private(set) var state: State = .disconnected
-    private var onEvent: EventHandler?
+    private let makeTransport: @Sendable (URL) -> RelayTransport
 
-    public init(relayURL: URL, signer: BuzzSigner, session: URLSession = .shared) {
-        self.relayURL = relayURL
+    private var transport: RelayTransport?
+    private var supervisor: Task<Void, Never>?
+    private var isStopped = false
+    private var backoff = Backoff()
+
+    /// Registered subscriptions (`id → filters JSON`), replayed on reconnect.
+    private var subscriptions: [String: String] = [:]
+
+    public private(set) var state: State = .disconnected
+
+    private let stream: AsyncStream<SubscriptionEvent>
+    private let continuation: AsyncStream<SubscriptionEvent>.Continuation
+
+    /// The single stream of inbound subscription activity. Consume it once
+    /// (e.g. from a channel/timeline coordinator).
+    public nonisolated var events: AsyncStream<SubscriptionEvent> { stream }
+
+    /// - Parameters:
+    ///   - relayURL: the relay websocket URL (`wss://…`).
+    ///   - signer: identity used to answer NIP-42 challenges.
+    ///   - transportFactory: injectable for tests; defaults to the URLSession
+    ///     websocket transport.
+    public init(
+        relayURL: URL,
+        signer: BuzzSigner,
+        transportFactory: @escaping @Sendable (URL) -> RelayTransport = { URLSessionWebSocketTransport(url: $0) }
+    ) {
+        self.url = relayURL
         self.signer = signer
-        self.session = session
+        self.makeTransport = transportFactory
+        (self.stream, self.continuation) = AsyncStream.makeStream()
     }
 
-    public func setEventHandler(_ handler: @escaping EventHandler) {
-        self.onEvent = handler
+    // MARK: - Lifecycle
+
+    /// Start the connection supervisor. Idempotent.
+    public func start() {
+        guard supervisor == nil else { return }
+        isStopped = false
+        supervisor = Task { await self.superviseLoop() }
     }
 
-    /// Open the websocket and start the receive loop. Returns once the socket
-    /// is open; NIP-42 authentication happens lazily when the relay issues an
-    /// `AUTH` challenge.
-    public func connect() throws {
-        guard state == .disconnected else { return }
-        state = .connecting
-        let task = session.webSocketTask(with: relayURL)
-        self.task = task
-        task.resume()
-        state = .connected
-        Task { await self.receiveLoop() }
-    }
-
-    /// Send a `REQ` opening a subscription. `filtersJSON` is a JSON array of
-    /// NIP-01 filter objects, e.g. `[{"kinds":[9],"#h":["<uuid>"]}]`.
-    public func subscribe(id: String, filtersJSON: String) throws {
-        guard let filters = try jsonArray(filtersJSON) else { throw RelayError.encoding }
-        var frame: [Any] = ["REQ", id]
-        frame.append(contentsOf: filters)
-        try send(frame)
-    }
-
-    /// Close a subscription.
-    public func close(id: String) throws {
-        try send(["CLOSE", id])
-    }
-
-    /// Publish a signed event (JSON produced by ``BuzzSigner``).
-    public func publish(eventJSON: String) throws {
-        guard let event = try jsonObject(eventJSON) else { throw RelayError.encoding }
-        try send(["EVENT", event])
-    }
-
-    public func disconnect() {
-        task?.cancel(with: .goingAway, reason: nil)
-        task = nil
+    /// Stop reconnecting and tear down the socket.
+    public func stop() {
+        isStopped = true
+        supervisor?.cancel()
+        supervisor = nil
+        transport?.close()
+        transport = nil
         state = .disconnected
     }
 
-    // MARK: - Receive loop
+    // MARK: - Subscriptions
 
-    private func receiveLoop() async {
-        guard let task else { return }
-        do {
-            let message = try await task.receive()
-            switch message {
-            case .string(let text):
-                await handle(text)
-            case .data(let data):
-                if let text = String(data: data, encoding: .utf8) { await handle(text) }
-            @unknown default:
-                break
-            }
-            await receiveLoop()
-        } catch {
-            state = .disconnected
+    /// Open (or replace) a subscription. `filtersJSON` is a JSON array of
+    /// NIP-01 filter objects, e.g. `[{"kinds":[9],"#h":["<uuid>"]}]`.
+    ///
+    /// The subscription is remembered and automatically re-sent after any
+    /// reconnect + re-auth.
+    public func subscribe(id: String, filtersJSON: String) async {
+        subscriptions[id] = filtersJSON
+        if state == .connected || state == .authenticated {
+            await sendReq(id: id, filtersJSON: filtersJSON)
         }
     }
 
-    private func handle(_ text: String) async {
-        guard let array = try? jsonArray(text), let kind = array.first as? String else {
-            return
+    /// Close and forget a subscription.
+    public func close(id: String) async {
+        subscriptions.removeValue(forKey: id)
+        await sendFrame(["CLOSE", id])
+    }
+
+    /// Publish a signed event (JSON produced by ``BuzzSigner``).
+    public func publish(eventJSON: String) async throws {
+        guard let event = try? jsonObject(eventJSON) else { throw RelayError.encoding }
+        await sendFrame(["EVENT", event])
+    }
+
+    // MARK: - Supervisor
+
+    private func superviseLoop() async {
+        while !isStopped {
+            do {
+                let t = makeTransport(url)
+                transport = t
+                state = .connecting
+                try await t.connect()
+                state = .connected
+                backoff.reset()
+                await resendSubscriptions()
+
+                while !isStopped {
+                    let text = try await t.receive()
+                    await handle(text)
+                }
+            } catch {
+                transport?.close()
+                transport = nil
+                state = .disconnected
+                if isStopped { break }
+                try? await Task.sleep(nanoseconds: backoff.nextNanos())
+            }
         }
+    }
+
+    private func resendSubscriptions() async {
+        for (id, filters) in subscriptions {
+            await sendReq(id: id, filtersJSON: filters)
+        }
+    }
+
+    // MARK: - Inbound frames
+
+    private func handle(_ text: String) async {
+        guard let array = try? jsonArray(text), let kind = array.first as? String else { return }
         switch kind {
         case "AUTH":
-            // ["AUTH", "<challenge>"]
             if let challenge = array.dropFirst().first as? String {
                 await authenticate(challenge: challenge)
             }
         case "EVENT":
-            // ["EVENT", "<subid>", {event}]
             if array.count >= 3,
                let subID = array[1] as? String,
                let eventObj = array[2] as? [String: Any],
                let eventJSON = jsonString(eventObj) {
-                onEvent?(subID, eventJSON)
+                continuation.yield(.event(subscriptionID: subID, eventJSON: eventJSON))
             }
-        case "OK", "EOSE", "CLOSED", "NOTICE", "COUNT":
+        case "EOSE":
+            if let subID = array.dropFirst().first as? String {
+                continuation.yield(.eose(subscriptionID: subID))
+            }
+        case "CLOSED":
+            if let subID = array.dropFirst().first as? String {
+                let reason = array.count >= 3 ? (array[2] as? String ?? "") : ""
+                subscriptions.removeValue(forKey: subID)
+                continuation.yield(.closed(subscriptionID: subID, reason: reason))
+            }
+        case "OK", "NOTICE", "COUNT":
             break
         default:
             break
@@ -128,27 +187,32 @@ public actor RelayClient {
     }
 
     private func authenticate(challenge: String) async {
-        guard let event = try? signer.authEvent(challenge: challenge, relayURL: relayURL.absoluteString),
+        guard let event = try? signer.authEvent(challenge: challenge, relayURL: url.absoluteString),
               let eventObj = try? jsonObject(event) else { return }
-        do {
-            try send(["AUTH", eventObj])
-            state = .authenticated
-        } catch {
-            // stay connected; a failed AUTH send will surface on the next op
-        }
+        await sendFrame(["AUTH", eventObj])
+        state = .authenticated
+        // Re-send subscriptions now that we're authorized (p-gated reads).
+        await resendSubscriptions()
     }
 
-    // MARK: - Framing helpers
+    // MARK: - Outbound framing
 
-    private func send(_ frame: [Any]) throws {
-        guard let task else { throw RelayError.notConnected }
+    private func sendReq(id: String, filtersJSON: String) async {
+        guard let filters = try? jsonArray(filtersJSON) else { return }
+        var frame: [Any] = ["REQ", id]
+        frame.append(contentsOf: filters)
+        await sendFrame(frame)
+    }
+
+    private func sendFrame(_ frame: [Any]) async {
+        guard let transport else { return }
         guard JSONSerialization.isValidJSONObject(frame),
               let data = try? JSONSerialization.data(withJSONObject: frame),
-              let text = String(data: data, encoding: .utf8) else {
-            throw RelayError.encoding
-        }
-        task.send(.string(text)) { _ in }
+              let text = String(data: data, encoding: .utf8) else { return }
+        try? await transport.send(text)
     }
+
+    // MARK: - JSON helpers
 
     private func jsonArray(_ s: String) throws -> [Any]? {
         try JSONSerialization.jsonObject(with: Data(s.utf8)) as? [Any]
