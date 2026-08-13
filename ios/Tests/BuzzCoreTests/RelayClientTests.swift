@@ -61,7 +61,13 @@ final class RelayClientTests: XCTestCase {
 
     private func makeClient(_ mock: MockTransport) throws -> RelayClient {
         let secret = try BuzzIdentity.generate().secretHex
-        return RelayClient(relayURL: relayURL, signer: BuzzSigner(secret: secret)) { _ in mock }
+        // The mock relay doesn't run NIP-42, so don't gate subscriptions on auth.
+        return RelayClient(
+            relayURL: relayURL,
+            signer: BuzzSigner(secret: secret),
+            requiresAuth: false,
+            transportFactory: { _ in mock }
+        )
     }
 
     /// Poll an async condition until true or a deadline.

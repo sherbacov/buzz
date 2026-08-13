@@ -21,7 +21,8 @@
 
 use nostr::nips::nip44::{self, Version};
 use nostr::{
-    Event, EventBuilder, EventId, JsonUtil, Keys, PublicKey, RelayUrl, SecretKey, ToBech32,
+    Event, EventBuilder, EventId, JsonUtil, Keys, Kind, PublicKey, RelayUrl, SecretKey, Tag,
+    ToBech32,
 };
 use uuid::Uuid;
 
@@ -262,6 +263,39 @@ pub fn sign_channel_reply(
     sign_json(builder, &keys)
 }
 
+/// Build and sign a NIP-98 HTTP-auth event (kind 27235) for an authenticated
+/// HTTP request (e.g. redeeming an invite via `POST /api/invites/claim`).
+///
+/// The caller supplies `payload_sha256_hex` = hex SHA-256 of the raw request
+/// body (empty string for no body), and a fresh random `nonce`. Returns the
+/// signed event JSON; the caller base64-encodes it into the
+/// `Authorization: Nostr <base64>` header.
+#[uniffi::export]
+pub fn sign_http_auth(
+    secret: String,
+    url: String,
+    method: String,
+    nonce: String,
+    payload_sha256_hex: String,
+) -> Result<String, BuzzFfiError> {
+    let keys = parse_keys(&secret)?;
+    let mut tags = vec![
+        parse_tag(["u", &url])?,
+        parse_tag(["method", &method])?,
+        parse_tag(["nonce", &nonce])?,
+    ];
+    if !payload_sha256_hex.is_empty() {
+        tags.push(parse_tag(["payload", &payload_sha256_hex])?);
+    }
+    sign_json(EventBuilder::new(Kind::Custom(27235), "").tags(tags), &keys)
+}
+
+fn parse_tag<const N: usize>(values: [&str; N]) -> Result<Tag, BuzzFfiError> {
+    Tag::parse(values).map_err(|e| BuzzFfiError::InvalidInput {
+        msg: format!("tag: {e}"),
+    })
+}
+
 /// Build and sign a NIP-42 auth event answering a relay `challenge`.
 ///
 /// `relay_url` is the relay's canonical URL (e.g. `wss://relay.example`). The
@@ -360,5 +394,22 @@ mod tests {
         // Flat thread: a single reply marker pointing at the root.
         assert!(json.contains(&root));
         assert!(json.contains("reply"));
+    }
+
+    #[test]
+    fn http_auth_event_is_valid_nip98() {
+        let kp = generate_keypair().expect("generate");
+        let json = sign_http_auth(
+            kp.secret_hex.clone(),
+            "https://buzz.example/api/invites/claim".to_string(),
+            "POST".to_string(),
+            "test-nonce".to_string(),
+            "a".repeat(64),
+        )
+        .expect("sign http auth");
+        verify_event_json(json.clone()).expect("verify");
+        assert!(json.contains("27235"));
+        assert!(json.contains("https://buzz.example/api/invites/claim"));
+        assert!(json.contains("payload"));
     }
 }

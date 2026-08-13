@@ -40,6 +40,7 @@ public actor RelayClient {
 
     private let url: URL
     private let signer: BuzzSigner
+    private let requiresAuth: Bool
     private let makeTransport: @Sendable (URL) -> RelayTransport
 
     private var transport: RelayTransport?
@@ -64,15 +65,26 @@ public actor RelayClient {
     ///   - signer: identity used to answer NIP-42 challenges.
     ///   - transportFactory: injectable for tests; defaults to the URLSession
     ///     websocket transport.
+    /// - Parameters:
+    ///   - requiresAuth: when `true` (the Buzz relay), subscriptions are held
+    ///     until the NIP-42 handshake completes — the relay `CLOSED`s any REQ
+    ///     sent before auth. Set `false` for relays that don't gate reads.
     public init(
         relayURL: URL,
         signer: BuzzSigner,
+        requiresAuth: Bool = true,
         transportFactory: @escaping @Sendable (URL) -> RelayTransport = { URLSessionWebSocketTransport(url: $0) }
     ) {
         self.url = relayURL
         self.signer = signer
+        self.requiresAuth = requiresAuth
         self.makeTransport = transportFactory
         (self.stream, self.continuation) = AsyncStream.makeStream()
+    }
+
+    /// Whether we may send subscriptions in the current state.
+    private var canSubscribeNow: Bool {
+        requiresAuth ? state == .authenticated : (state == .connected || state == .authenticated)
     }
 
     // MARK: - Lifecycle
@@ -103,7 +115,7 @@ public actor RelayClient {
     /// reconnect + re-auth.
     public func subscribe(id: String, filtersJSON: String) async {
         subscriptions[id] = filtersJSON
-        if state == .connected || state == .authenticated {
+        if canSubscribeNow {
             await sendReq(id: id, filtersJSON: filtersJSON)
         }
     }
@@ -131,7 +143,11 @@ public actor RelayClient {
                 try await t.connect()
                 state = .connected
                 backoff.reset()
-                await resendSubscriptions()
+                // For auth-gated relays, wait for the AUTH handshake before
+                // subscribing; authenticate() replays them. Otherwise send now.
+                if !requiresAuth {
+                    await resendSubscriptions()
+                }
 
                 while !isStopped {
                     let text = try await t.receive()
