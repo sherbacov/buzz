@@ -27,10 +27,14 @@ final class AppModel {
         if let secret = Keychain.loadSecret() {
             identity = try? BuzzIdentity.fromSecret(secret)
         }
-        // Screenshot hook: ensure an identity exists so -uitestJoinLive can run
-        // straight into the live workspace.
-        if identity == nil, ProcessInfo.processInfo.arguments.contains("-uitestJoinLive") {
+        // Screenshot hooks: ensure an identity exists, and (for the demo hook)
+        // jump straight into the offline demo workspace.
+        let args = ProcessInfo.processInfo.arguments
+        if identity == nil, args.contains("-uitestJoinLive") || args.contains("-uitestOpenChannel") {
             identity = try? BuzzIdentity.generate()
+        }
+        if args.contains("-uitestOpenChannel") {
+            demoMode = true
         }
     }
 

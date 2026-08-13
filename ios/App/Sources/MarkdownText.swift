@@ -46,6 +46,27 @@ struct MarkdownText: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color(uiColor: .secondarySystemBackground)))
+        case .table(let header, let rows):
+            ScrollView(.horizontal, showsIndicators: false) {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                    GridRow {
+                        ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
+                            inline(cell).fontWeight(.semibold)
+                        }
+                    }
+                    Divider()
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        GridRow {
+                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                inline(cell)
+                            }
+                        }
+                    }
+                }
+                .padding(10)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(uiColor: .secondarySystemBackground)))
         }
     }
 
@@ -80,7 +101,23 @@ struct MarkdownText: View {
             case ordered(String, String)
             case quote(String)
             case code(String)
+            case table([String], [[String]])
         }
+    }
+
+    /// Split a table row `| a | b |` into trimmed cells.
+    private static func cells(_ line: String) -> [String] {
+        var s = line.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("|") { s.removeFirst() }
+        if s.hasSuffix("|") { s.removeLast() }
+        return s.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    /// A `| --- | :--: |` alignment/separator row.
+    private static func isTableSeparator(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.contains("-"), t.contains("|") else { return false }
+        return t.range(of: "^\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?$", options: .regularExpression) != nil
     }
 
     static func parse(_ text: String) -> [Block] {
@@ -108,6 +145,21 @@ struct MarkdownText: View {
 
             if trimmed.isEmpty {
                 i += 1
+                continue
+            }
+
+            // Table: a `|`-row immediately followed by a `|---|` separator.
+            if trimmed.contains("|"), i + 1 < lines.count, isTableSeparator(lines[i + 1]) {
+                let header = cells(trimmed)
+                i += 2
+                var rows: [[String]] = []
+                while i < lines.count {
+                    let row = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard row.contains("|"), !row.isEmpty else { break }
+                    rows.append(cells(row))
+                    i += 1
+                }
+                add(.table(header, rows))
                 continue
             }
 

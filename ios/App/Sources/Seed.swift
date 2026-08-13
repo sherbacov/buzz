@@ -70,6 +70,16 @@ enum Seed {
             // ---
             Message(id: hexID("22"), pubkey: carol.pubkey, content: "Standup in 5.",
                     createdAt: at(300), channelID: ch, threadRootID: nil),
+            Message(id: hexID("44"), pubkey: alice.pubkey,
+                    content: """
+                    Release status:
+
+                    | Env | Status | ETA |
+                    | --- | --- | --- |
+                    | staging | 🔴 red | now |
+                    | prod | ⏳ pending | Fri |
+                    """,
+                    createdAt: at(360), channelID: ch, threadRootID: nil),
         ])
     }
 
