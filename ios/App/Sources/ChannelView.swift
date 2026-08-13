@@ -5,45 +5,24 @@ import BuzzCore
 /// thread), each thread root carrying an "N replies" affordance that opens the
 /// thread panel.
 struct ChannelView: View {
-    @Environment(AppModel.self) private var model
-    @State private var vm: ChannelViewModel
+    let vm: ChannelViewModel
     @State private var draft = ""
     @State private var openThread: Message?
 
-    init(identity: BuzzIdentity) {
-        _vm = State(initialValue: ChannelViewModel(identity: identity))
-    }
-
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                timeline
-                composer
-            }
-            .navigationTitle("#\(vm.channelName)")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(item: $openThread) { root in
-                ThreadView(vm: vm, root: root)
-            }
-            .onAppear {
-                // Screenshot/UI-test hook: deep-link straight into the seeded thread.
-                if ProcessInfo.processInfo.arguments.contains("-uitestOpenThread") {
-                    openThread = vm.timeline.topLevel.first { $0.id == Seed.deployRootID }
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if let npub = model.identity?.npub {
-                            Text(npub)
-                        }
-                        Button("Forget identity", role: .destructive) {
-                            model.forgetIdentity()
-                        }
-                    } label: {
-                        Avatar(emoji: vm.emoji(vm.myPubkey), pubkey: vm.myPubkey, size: 28)
-                    }
-                }
+        VStack(spacing: 0) {
+            timeline
+            composer
+        }
+        .navigationTitle("#\(vm.channelName)")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $openThread) { root in
+            ThreadView(vm: vm, root: root)
+        }
+        .onAppear {
+            // Screenshot/UI-test hook: deep-link straight into the seeded thread.
+            if ProcessInfo.processInfo.arguments.contains("-uitestOpenThread") {
+                openThread = vm.timeline.topLevel.first { $0.id == Seed.deployRootID }
             }
         }
     }

@@ -20,14 +20,14 @@ final class ChannelViewModel {
 
     private(set) var timeline: ChannelTimeline
 
-    init(identity: BuzzIdentity, channelID: String = Seed.channelID, channelName: String = Seed.channelName) {
-        self.channelID = channelID
-        self.channelName = channelName
+    init(identity: BuzzIdentity, channel: Channel) {
+        self.channelID = channel.id
+        self.channelName = channel.name
         self.myPubkey = identity.publicHex
         self.signer = BuzzSigner(secret: identity.secretHex)
         self.directory = Seed.directory
-        self.raw = Seed.messages()
-        self.timeline = ChannelTimeline(Seed.messages())
+        self.raw = channel.seed
+        self.timeline = ChannelTimeline(channel.seed)
     }
 
     // MARK: - Display

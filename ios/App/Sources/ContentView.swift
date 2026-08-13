@@ -6,7 +6,7 @@ struct ContentView: View {
 
     var body: some View {
         if let identity = model.identity {
-            ChannelView(identity: identity)
+            ChannelListView(identity: identity)
         } else {
             OnboardingView()
         }

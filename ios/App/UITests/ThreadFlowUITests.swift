@@ -16,6 +16,11 @@ final class ThreadFlowUITests: XCTestCase {
         XCTAssertTrue(create.waitForExistence(timeout: 5))
         create.tap()
 
+        // Channel list → open #engineering.
+        let engineering = app.buttons["channel-engineering"]
+        XCTAssertTrue(engineering.waitForExistence(timeout: 5))
+        engineering.tap()
+
         // The channel timeline shows the seeded deploy message and its thread
         // affordance — replies are NOT inline (Slack model).
         XCTAssertTrue(app.staticTexts["Deploy to staging is red 🔴"].waitForExistence(timeout: 5))
