@@ -13,6 +13,7 @@ import BuzzCore
 @Observable
 final class LiveWorkspace {
     let identity: BuzzIdentity
+    let profiles = ProfileStore()
     private(set) var channels: [ChannelMeta] = []
     private(set) var connected = false
 
@@ -20,6 +21,7 @@ final class LiveWorkspace {
     private let client: RelayClient
     private var vms: [String: ChannelViewModel] = [:]
     private var consumer: Task<Void, Never>?
+    private var knownAuthors: Set<String> = []
 
     init(identity: BuzzIdentity, relayURL: URL) {
         self.identity = identity
@@ -56,6 +58,7 @@ final class LiveWorkspace {
             channelID: channel.id,
             channelName: channel.name,
             directory: [:],
+            profiles: profiles,
             publish: { json in try? await client.publish(eventJSON: json) }
         )
         vms[channel.id] = vm
@@ -71,8 +74,11 @@ final class LiveWorkspace {
                 if let meta = ChannelMeta(eventJSON: json), !channels.contains(where: { $0.id == meta.id }) {
                     channels.append(meta)
                 }
+            } else if sub == "profiles" {
+                if let profile = Profile(eventJSON: json) { profiles.ingest(profile) }
             } else if let vm = vms[sub], let message = Message(eventJSON: json) {
                 vm.ingest(message)
+                await resolveProfile(for: message.pubkey)
             }
         case .eose(let sub):
             if sub == "disc" {
@@ -91,4 +97,14 @@ final class LiveWorkspace {
             break
         }
     }
+
+    /// Subscribe to a newly-seen author's kind:0 profile. The `profiles`
+    /// subscription is re-sent with the growing author set (REQ replaces by id).
+    private func resolveProfile(for pubkey: String) async {
+        guard !knownAuthors.contains(pubkey) else { return }
+        knownAuthors.insert(pubkey)
+        let authors = knownAuthors.map { "\"\($0)\"" }.joined(separator: ",")
+        await client.subscribe(id: "profiles", filtersJSON: "[{\"kinds\":[0],\"authors\":[\(authors)]}]")
+    }
 }
+

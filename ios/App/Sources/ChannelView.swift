@@ -63,7 +63,8 @@ struct MessageRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Avatar(emoji: vm.emoji(message.pubkey), pubkey: message.pubkey)
+            let info = vm.avatarInfo(message.pubkey)
+            Avatar(emoji: info.emoji, pictureURL: info.pictureURL, name: info.name, pubkey: message.pubkey)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(vm.displayName(message.pubkey)).font(.subheadline).fontWeight(.semibold)
@@ -85,7 +86,7 @@ struct ThreadRepliesRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            AvatarCluster(people: summary.participantPubkeys.map { (vm.emoji($0), $0) })
+            AvatarCluster(people: summary.participantPubkeys.map { vm.avatarInfo($0) })
             Text("^[\(summary.replyCount) reply](inflect: true)")
                 .font(.footnote).fontWeight(.semibold).foregroundStyle(.tint)
             Text("Last reply \(summary.lastReplyAt, format: .relative(presentation: .named))")

@@ -19,6 +19,7 @@ final class ChannelViewModel {
 
     private let signer: BuzzSigner
     private let directory: [String: Person]
+    private let profiles: ProfileStore?
     private let publish: (@Sendable (String) async -> Void)?
     private var raw: [Message]
 
@@ -30,6 +31,7 @@ final class ChannelViewModel {
         channelName: String,
         seed: [Message] = [],
         directory: [String: Person] = Seed.directory,
+        profiles: ProfileStore? = nil,
         publish: (@Sendable (String) async -> Void)? = nil
     ) {
         self.channelID = channelID
@@ -37,6 +39,7 @@ final class ChannelViewModel {
         self.myPubkey = identity.publicHex
         self.signer = BuzzSigner(secret: identity.secretHex)
         self.directory = directory
+        self.profiles = profiles
         self.publish = publish
         self.raw = seed
         self.timeline = ChannelTimeline(seed)
@@ -55,6 +58,7 @@ final class ChannelViewModel {
     // MARK: - Display
 
     func displayName(_ pubkey: String) -> String {
+        if let name = profiles?.name(for: pubkey) { return name }
         if pubkey == myPubkey { return "You" }
         return directory[pubkey]?.name ?? String(pubkey.prefix(8))
     }
@@ -62,6 +66,17 @@ final class ChannelViewModel {
     func emoji(_ pubkey: String) -> String {
         if pubkey == myPubkey { return "🫵" }
         return directory[pubkey]?.emoji ?? "👤"
+    }
+
+    /// Everything the avatar needs: picture (kind:0) → seed emoji → initial.
+    func avatarInfo(_ pubkey: String) -> AvatarInfo {
+        let emoji = pubkey == myPubkey ? "🫵" : directory[pubkey]?.emoji
+        return AvatarInfo(
+            name: displayName(pubkey),
+            emoji: emoji,
+            pictureURL: profiles?.pictureURL(for: pubkey),
+            pubkey: pubkey
+        )
     }
 
     // MARK: - Compose (real signing via the Rust core)
