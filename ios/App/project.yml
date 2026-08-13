@@ -35,7 +35,7 @@ targets:
       path: Generated/Info.plist
       properties:
         UILaunchScreen: {}
-        CFBundleDisplayName: Buzz
+        CFBundleDisplayName: Bzz
   BuzzAppUITests:
     type: bundle.ui-testing
     platform: iOS

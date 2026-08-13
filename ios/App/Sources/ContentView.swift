@@ -26,7 +26,7 @@ struct OnboardingView: View {
         VStack(spacing: 20) {
             Image(systemName: "bolt.horizontal.circle.fill")
                 .font(.system(size: 64)).foregroundStyle(.tint)
-            Text("Buzz").font(.largeTitle).fontWeight(.bold)
+            Text("Bzz").font(.largeTitle).fontWeight(.bold)
             Text("A native SwiftUI client on the Buzz Rust core.")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
