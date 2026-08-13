@@ -9,9 +9,14 @@ export function getSharedChannelIds(channels: readonly Channel[] | undefined) {
   );
 }
 
-export function relayAgentIsSharedWithUser(
-  agent: Pick<RelayAgent, "channelIds" | "respondTo" | "respondToAllowlist">,
-  sharedChannelIds: ReadonlySet<string>,
+const NO_PUBKEYS: ReadonlySet<string> = new Set();
+
+/**
+ * Does this agent's advertised access admit the current viewer? Independent of
+ * where the agent lives — callers pair it with their own reachability check.
+ */
+function relayAgentRespondsToViewer(
+  agent: Pick<RelayAgent, "respondTo" | "respondToAllowlist">,
   currentPubkey?: string | null,
 ) {
   const normalizedCurrentPubkey = currentPubkey
@@ -24,21 +29,46 @@ export function relayAgentIsSharedWithUser(
       .includes(normalizedCurrentPubkey);
   }
 
+  return agent.respondTo === "anyone";
+}
+
+export function relayAgentIsSharedWithUser(
+  agent: Pick<RelayAgent, "channelIds" | "respondTo" | "respondToAllowlist">,
+  sharedChannelIds: ReadonlySet<string>,
+  currentPubkey?: string | null,
+) {
+  if (agent.respondTo === "allowlist" && currentPubkey) {
+    return relayAgentRespondsToViewer(agent, currentPubkey);
+  }
+
   return (
-    agent.respondTo === "anyone" &&
+    relayAgentRespondsToViewer(agent, currentPubkey) &&
     agent.channelIds.some((channelId) => sharedChannelIds.has(channelId))
   );
 }
 
+/**
+ * `channelAgentPubkeys` are the agent identities the channel itself reports as
+ * members (bot members). They stand in for `channelIds`, which only kind:10100
+ * profiles carry — a directory entry projected from an owner's kind:30177
+ * managed-agent record has no channel list of its own, so without this an agent
+ * running on someone else's machine can never be mentioned no matter what
+ * access its owner published.
+ */
 export function relayAgentCanRespondInChannel(
-  agent: Pick<RelayAgent, "channelIds" | "respondTo" | "respondToAllowlist">,
+  agent: Pick<
+    RelayAgent,
+    "channelIds" | "pubkey" | "respondTo" | "respondToAllowlist"
+  >,
   channelId: string,
   currentPubkey?: string | null,
+  channelAgentPubkeys: ReadonlySet<string> = NO_PUBKEYS,
 ) {
-  return (
-    agent.channelIds.includes(channelId) &&
-    relayAgentIsSharedWithUser(agent, new Set([channelId]), currentPubkey)
-  );
+  const isInChannel =
+    agent.channelIds.includes(channelId) ||
+    channelAgentPubkeys.has(normalizePubkey(agent.pubkey));
+
+  return isInChannel && relayAgentRespondsToViewer(agent, currentPubkey);
 }
 
 export type AgentEligibilityScope =
@@ -47,12 +77,15 @@ export type AgentEligibilityScope =
   | { type: "managed-only" };
 
 export function getMentionableAgentPubkeys({
+  channelAgentPubkeys,
   currentPubkey,
   eligibilityScope,
   managedAgentPubkeys,
   relayAgents,
   sharedChannelIds,
 }: {
+  /** Agent identities the current channel reports as members. */
+  channelAgentPubkeys?: Iterable<string>;
   currentPubkey?: string | null;
   eligibilityScope: AgentEligibilityScope;
   managedAgentPubkeys: Iterable<string>;
@@ -61,6 +94,9 @@ export function getMentionableAgentPubkeys({
 }) {
   const pubkeys = new Set(
     [...managedAgentPubkeys].map((pubkey) => normalizePubkey(pubkey)),
+  );
+  const channelAgents = new Set(
+    [...(channelAgentPubkeys ?? [])].map((pubkey) => normalizePubkey(pubkey)),
   );
 
   for (const agent of relayAgents ?? []) {
@@ -73,6 +109,7 @@ export function getMentionableAgentPubkeys({
               agent,
               eligibilityScope.channelId,
               currentPubkey,
+              channelAgents,
             );
     if (isAllowed) {
       pubkeys.add(normalizePubkey(agent.pubkey));

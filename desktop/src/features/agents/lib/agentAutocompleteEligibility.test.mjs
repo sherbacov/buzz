@@ -112,6 +112,7 @@ test("relayAgentIsSharedWithUser: accepts allowlist agents for the current user"
 
 test("relayAgentCanRespondInChannel: requires exact channel membership and viewer access", () => {
   const agent = {
+    pubkey: PUB_B,
     respondTo: "allowlist",
     respondToAllowlist: [CURRENT_PUBKEY],
     channelIds: ["general"],
@@ -128,6 +129,55 @@ test("relayAgentCanRespondInChannel: requires exact channel membership and viewe
   assert.equal(
     relayAgentCanRespondInChannel(agent, "general", OTHER_OWNER_PUBKEY),
     false,
+  );
+});
+
+// block/buzz#2445 — an agent running on someone else's machine reaches the
+// directory through its owner's kind:30177 record, which has no channel list.
+// The channel's own bot membership has to stand in for it, or the agent can
+// never be mentioned however open its access is.
+test("relayAgentCanRespondInChannel: channel bot membership substitutes for an empty channelIds", () => {
+  const agent = {
+    pubkey: PUB_B,
+    respondTo: "anyone",
+    respondToAllowlist: [],
+    channelIds: [],
+  };
+  const channelAgents = new Set([PUB_B]);
+
+  assert.equal(
+    relayAgentCanRespondInChannel(agent, "general", CURRENT_PUBKEY),
+    false,
+    "without the roster there is nothing placing the agent in the channel",
+  );
+  assert.equal(
+    relayAgentCanRespondInChannel(
+      agent,
+      "general",
+      CURRENT_PUBKEY,
+      channelAgents,
+    ),
+    true,
+  );
+  assert.equal(
+    relayAgentCanRespondInChannel(
+      { ...agent, respondTo: "owner-only" },
+      "general",
+      CURRENT_PUBKEY,
+      channelAgents,
+    ),
+    false,
+    "roster membership must not widen access — owner-only stays hidden",
+  );
+  assert.equal(
+    relayAgentCanRespondInChannel(
+      agent,
+      "general",
+      CURRENT_PUBKEY,
+      new Set([PUB_C]),
+    ),
+    false,
+    "another agent's membership must not admit this one",
   );
 });
 
@@ -198,6 +248,43 @@ test("getMentionableAgentPubkeys: scopes channel composers and fails closed with
       eligibilityScope: { type: "managed-only" },
     }),
     new Set([PUB_A]),
+  );
+});
+
+test("getMentionableAgentPubkeys: admits a channel's bot members that advertise open access", () => {
+  const base = {
+    currentPubkey: CURRENT_PUBKEY,
+    managedAgentPubkeys: [PUB_A],
+    // Directory entries projected from kind:30177 — no channelIds of their own.
+    relayAgents: [
+      {
+        pubkey: PUB_B,
+        respondTo: "anyone",
+        respondToAllowlist: [],
+        channelIds: [],
+      },
+      {
+        pubkey: PUB_C,
+        respondTo: "owner-only",
+        respondToAllowlist: [],
+        channelIds: [],
+      },
+    ],
+    sharedChannelIds: new Set(["general"]),
+    eligibilityScope: { type: "channel", channelId: "general" },
+  };
+
+  assert.deepEqual(
+    getMentionableAgentPubkeys({
+      ...base,
+      channelAgentPubkeys: [PUB_B.toUpperCase(), PUB_C],
+    }),
+    new Set([PUB_A, PUB_B]),
+  );
+  assert.deepEqual(
+    getMentionableAgentPubkeys(base),
+    new Set([PUB_A]),
+    "no roster context means no channel placement",
   );
 });
 

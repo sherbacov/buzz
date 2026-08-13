@@ -1037,30 +1037,170 @@ pub async fn discover_managed_agent_prereqs(
     .map_err(|e| format!("spawn_blocking failed: {e}"))
 }
 
+/// Project a kind:30177 managed-agent event onto the relay-agent directory
+/// shape. The agent's own pubkey is the `d` tag; the event author is its owner.
+///
+/// Returns `None` for events whose `d` tag is not a pubkey or whose content is
+/// not a managed-agent projection — a malformed directory entry is skipped, not
+/// an error for the whole listing.
+///
+/// `channel_ids` stays empty: kind:30177 does not carry channel membership.
+/// Callers resolve "is this agent in my channel" from the channel's own bot
+/// members instead (see `getMentionableAgentPubkeys` on the frontend).
+fn relay_agent_from_managed_event(event: &nostr::Event) -> Option<RelayAgentInfo> {
+    let pubkey = event.tags.iter().find_map(|tag| {
+        let parts = tag.as_slice();
+        if parts.first().map(|k| k.as_str()) != Some("d") {
+            return None;
+        }
+        let value = parts.get(1)?.to_ascii_lowercase();
+        (value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit())).then_some(value)
+    })?;
+
+    let content =
+        crate::managed_agents::agent_events::managed_agent_content_from_event(event).ok()?;
+
+    Some(RelayAgentInfo {
+        pubkey,
+        name: content.name,
+        agent_type: "managed".to_string(),
+        channels: Vec::new(),
+        channel_ids: Vec::new(),
+        capabilities: Vec::new(),
+        status: "offline".to_string(),
+        respond_to: Some(content.respond_to),
+        respond_to_allowlist: content.respond_to_allowlist,
+    })
+}
+
 #[tauri::command]
 pub async fn list_relay_agents(state: State<'_, AppState>) -> Result<Vec<RelayAgentInfo>, String> {
-    // Query kind:10100 agent profile events from the relay.
+    use buzz_core_pkg::kind::{KIND_AGENT_PROFILE, KIND_MANAGED_AGENT};
+
+    // kind:10100 is the agent-authored profile; kind:30177 is the owner-authored
+    // managed-agent record. Nothing in Buzz publishes a 10100 *profile* today
+    // (the only writer is `buzz channels set-add-policy`, which stores just
+    // `channel_add_policy`), so 30177 is what actually makes an agent
+    // discoverable to anyone but its owner. Read both: 10100 stays authoritative
+    // where it exists because it is the only source of `channel_ids`.
     let events = query_relay(
         &state,
-        &[serde_json::json!({
-            "kinds": [10100],
-        })],
+        &[
+            serde_json::json!({ "kinds": [KIND_AGENT_PROFILE] }),
+            serde_json::json!({ "kinds": [KIND_MANAGED_AGENT] }),
+        ],
     )
     .await?;
 
-    // The convert helper returns `{"agents": [...]}`. Extract and re-deserialize
-    // into the strongly-typed `Vec<RelayAgentInfo>` the frontend expects.
-    let value = nostr_convert::agents_from_events(&events);
-    let agents = value
+    let (profile_events, managed_events): (Vec<_>, Vec<_>) = events
+        .into_iter()
+        .partition(|event| event.kind.as_u16() as u32 == KIND_AGENT_PROFILE);
+
+    // The convert helper returns `{"agents": [...]}`. Deserialize entry by entry:
+    // a kind:10100 event written for `channel_add_policy` carries no `name`, and
+    // failing the whole listing on it would empty the directory for everyone.
+    let value = nostr_convert::agents_from_events(&profile_events);
+    let mut agents: Vec<RelayAgentInfo> = value
         .get("agents")
-        .cloned()
-        .unwrap_or_else(|| serde_json::json!([]));
-    serde_json::from_value(agents).map_err(|e| format!("agent parse failed: {e}"))
+        .and_then(serde_json::Value::as_array)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut seen: std::collections::HashSet<String> =
+        agents.iter().map(|agent| agent.pubkey.clone()).collect();
+    for event in &managed_events {
+        let Some(agent) = relay_agent_from_managed_event(event) else {
+            continue;
+        };
+        if seen.insert(agent.pubkey.clone()) {
+            agents.push(agent);
+        }
+    }
+
+    Ok(agents)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── relay_agent_from_managed_event ────────────────────────────────────────
+
+    use crate::managed_agents::RespondTo;
+
+    fn managed_agent_event(d_tag: &str, content: &str) -> nostr::Event {
+        use nostr::{EventBuilder, Keys, Kind, Tag};
+        EventBuilder::new(
+            Kind::Custom(buzz_core_pkg::kind::KIND_MANAGED_AGENT as u16),
+            content,
+        )
+        .tags(vec![Tag::parse(["d", d_tag]).expect("d tag")])
+        .sign_with_keys(&Keys::generate())
+        .expect("sign")
+    }
+
+    #[test]
+    fn managed_event_projects_agent_identity_and_access() {
+        let agent_pubkey = "7c18187353af8369f7985aee954998bcf542d0478d8cebf73827cc3e47c7b78b";
+        let event = managed_agent_event(
+            &agent_pubkey.to_uppercase(),
+            r#"{"name":"marketing-ragu","parallelism":10,"respond_to":"anyone"}"#,
+        );
+
+        let agent = relay_agent_from_managed_event(&event).expect("projection");
+
+        // The d tag is the agent's own pubkey; the event author is its owner.
+        assert_eq!(agent.pubkey, agent_pubkey);
+        assert_eq!(agent.name, "marketing-ragu");
+        assert_eq!(agent.respond_to, Some(RespondTo::Anyone));
+        assert!(
+            agent.channel_ids.is_empty(),
+            "kind:30177 carries no channel membership"
+        );
+    }
+
+    #[test]
+    fn managed_event_keeps_the_published_allowlist() {
+        let peer = "6dd6224e95b3865e82964f423fc144f58ea02a3159f97a338cc086574497e4f6";
+        let event = managed_agent_event(
+            &"a".repeat(64),
+            &format!(
+                r#"{{"name":"Bumble","parallelism":10,"respond_to":"allowlist","respond_to_allowlist":["{peer}"]}}"#
+            ),
+        );
+
+        let agent = relay_agent_from_managed_event(&event).expect("projection");
+
+        assert_eq!(agent.respond_to, Some(RespondTo::Allowlist));
+        assert_eq!(agent.respond_to_allowlist, vec![peer.to_string()]);
+    }
+
+    #[test]
+    fn managed_event_without_a_pubkey_d_tag_is_skipped() {
+        let non_hex = "z".repeat(64);
+        let too_short = "a".repeat(63);
+        for d_tag in ["not-a-pubkey", "", non_hex.as_str(), too_short.as_str()] {
+            let event = managed_agent_event(
+                d_tag,
+                r#"{"name":"Scout","parallelism":1,"respond_to":"anyone"}"#,
+            );
+            assert!(
+                relay_agent_from_managed_event(&event).is_none(),
+                "d tag {d_tag:?} is not an agent pubkey and must not enter the directory"
+            );
+        }
+    }
+
+    #[test]
+    fn managed_event_with_unparseable_content_is_skipped() {
+        let event = managed_agent_event(&"a".repeat(64), "not-json");
+        assert!(relay_agent_from_managed_event(&event).is_none());
+    }
 
     // ── is_npm_global_install ─────────────────────────────────────────────────
 

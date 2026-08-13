@@ -199,9 +199,22 @@ export function useMentions(
   const mentionChannelId = isAgentMentionChannelType(options?.channelType)
     ? channelId
     : null;
+  // Bot members of this channel, straight from the channel roster. Directory
+  // entries projected from kind:30177 carry no channel list, so this is what
+  // places another owner's agent in the channel it was added to.
+  const channelAgentPubkeys = React.useMemo(
+    () =>
+      new Set(
+        (members ?? [])
+          .filter((member) => member.isAgent === true || member.role === "bot")
+          .map((member) => normalizePubkey(member.pubkey)),
+      ),
+    [members],
+  );
   const mentionableAgentPubkeys = React.useMemo(
     () =>
       getMentionableAgentPubkeys({
+        channelAgentPubkeys,
         currentPubkey,
         eligibilityScope: mentionChannelId
           ? { type: "channel", channelId: mentionChannelId }
@@ -211,6 +224,7 @@ export function useMentions(
         sharedChannelIds,
       }),
     [
+      channelAgentPubkeys,
       currentPubkey,
       managedAgentPubkeys,
       mentionChannelId,
