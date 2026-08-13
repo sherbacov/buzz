@@ -67,14 +67,32 @@ simulator.
 The Rust core covers protocol/crypto. The remaining work is UI + orchestration,
 ported feature-by-feature while the Flutter app stays shipping:
 
-1. **Subscription manager** — grow `RelayClient` into the equivalent of
-   `mobile/lib/shared/relay/relay_session.dart`: reconnect/backoff, EOSE
-   routing, multiplexed subscriptions, rate-limit + closed-policy handling.
+1. ~~**Subscription manager**~~ ✅ `RelayClient` — reconnect/backoff,
+   multiplexed REQ routing, per-sub EOSE, re-subscribe after reconnect+auth,
+   `AsyncStream` of events. (`relay_session.dart` equivalent; rate-limit +
+   closed-policy handling still to add.)
 2. **More builders** — expose the rest of `buzz-sdk`'s ~70 builders through
-   `buzz-ffi` (reactions, replies, DMs, forum, profiles, channels).
+   `buzz-ffi` (reactions, DMs, forum, profiles, channels). Channel messages +
+   threaded replies are done (`sign_channel_message`, `sign_channel_reply`).
 3. **Feature models** — reimplement the Riverpod providers (channels, read
    state, activity) as `@Observable` models fed by `RelayClient`.
 4. **Views** — channel list, message timeline, compose, threads.
 5. **Native media** — the existing Swift in `mobile/ios/` (attachment popover,
    media sanitizer, photo picker) can be reused directly.
+
+### Threads — Slack-style
+
+Threads follow Slack's model, not an inline reply tree:
+
+- Replies are kept **out** of the channel timeline; the root message shows a
+  "N replies" affordance with participant avatars and the last-reply time.
+- Tapping the root opens the thread as a **separate panel/screen**; replies are
+  composed there.
+
+The data foundation is in place and unit-tested (`Message.swift`):
+`Message` decodes NIP-10 markers into a `threadRootID`; `ChannelTimeline`
+splits `topLevel` messages from per-root `replies(forRoot:)` and produces a
+`ThreadSummary` (count, distinct participants, last-reply time). Replies are
+signed via `BuzzSigner.reply(...)` (flat thread: root == parent). What remains
+is the SwiftUI thread panel + the "N replies" row in the timeline.
 ```

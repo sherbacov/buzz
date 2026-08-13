@@ -76,6 +76,29 @@ public struct BuzzSigner: Sendable {
         )
     }
 
+    /// Build + sign a threaded reply (kind 9) with NIP-10 markers.
+    ///
+    /// For a Slack-style flat thread, pass the thread root as both `rootID` and
+    /// `parentID` (the default). Returns event JSON.
+    public func reply(
+        channelID: String,
+        content: String,
+        rootID: String,
+        parentID: String? = nil,
+        mentions: [String] = [],
+        broadcast: Bool = false
+    ) throws -> String {
+        try signChannelReply(
+            secret: secret,
+            channelId: channelID,
+            content: content,
+            rootEventId: rootID,
+            parentEventId: parentID ?? rootID,
+            mentions: mentions,
+            broadcast: broadcast
+        )
+    }
+
     /// Build + sign a NIP-42 auth event answering a relay challenge.
     public func authEvent(challenge: String, relayURL: String) throws -> String {
         try signAuthEvent(secret: secret, challenge: challenge, relayUrl: relayURL)

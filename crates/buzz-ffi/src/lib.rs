@@ -20,7 +20,9 @@
 #![deny(unsafe_code)]
 
 use nostr::nips::nip44::{self, Version};
-use nostr::{Event, EventBuilder, JsonUtil, Keys, PublicKey, RelayUrl, SecretKey, ToBech32};
+use nostr::{
+    Event, EventBuilder, EventId, JsonUtil, Keys, PublicKey, RelayUrl, SecretKey, ToBech32,
+};
 use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
@@ -217,6 +219,49 @@ pub fn sign_channel_message(
     sign_json(builder, &keys)
 }
 
+/// Build, sign, and serialize a threaded reply (kind 9) with NIP-10 markers.
+///
+/// For a Slack-style flat thread, pass the thread root as both
+/// `root_event_id` and `parent_event_id`; every reply then carries a single
+/// `["e", root, "", "reply"]` marker and hangs directly off the root. For a
+/// nested reply, pass the thread root and the immediate parent separately.
+#[uniffi::export]
+pub fn sign_channel_reply(
+    secret: String,
+    channel_id: String,
+    content: String,
+    root_event_id: String,
+    parent_event_id: String,
+    mentions: Vec<String>,
+    broadcast: bool,
+) -> Result<String, BuzzFfiError> {
+    let keys = parse_keys(&secret)?;
+    let channel = Uuid::parse_str(&channel_id).map_err(|e| BuzzFfiError::InvalidInput {
+        msg: format!("channel_id must be a UUID: {e}"),
+    })?;
+    let root = EventId::from_hex(&root_event_id).map_err(|e| BuzzFfiError::InvalidInput {
+        msg: format!("root_event_id: {e}"),
+    })?;
+    let parent = EventId::from_hex(&parent_event_id).map_err(|e| BuzzFfiError::InvalidInput {
+        msg: format!("parent_event_id: {e}"),
+    })?;
+    let thread_ref = buzz_sdk::ThreadRef {
+        root_event_id: root,
+        parent_event_id: parent,
+    };
+    let mention_refs: Vec<&str> = mentions.iter().map(String::as_str).collect();
+    let builder = buzz_sdk::build_message(
+        channel,
+        &content,
+        Some(&thread_ref),
+        &mention_refs,
+        broadcast,
+        &[],
+    )
+    .map_err(|e| BuzzFfiError::InvalidInput { msg: e.to_string() })?;
+    sign_json(builder, &keys)
+}
+
 /// Build and sign a NIP-42 auth event answering a relay `challenge`.
 ///
 /// `relay_url` is the relay's canonical URL (e.g. `wss://relay.example`). The
@@ -294,5 +339,26 @@ mod tests {
         .expect("sign");
         let tampered = json.replace("original", "tampered!");
         assert!(verify_event_json(tampered).is_err());
+    }
+
+    #[test]
+    fn signed_reply_verifies_and_marks_root() {
+        let kp = generate_keypair().expect("generate");
+        // A plausible 32-byte hex event id for the thread root.
+        let root = "a".repeat(64);
+        let json = sign_channel_reply(
+            kp.secret_hex.clone(),
+            "3f2504e0-4f89-41d3-9a0c-0305e82c3301".to_string(),
+            "a slack-style reply".to_string(),
+            root.clone(),
+            root.clone(),
+            vec![],
+            false,
+        )
+        .expect("sign reply");
+        verify_event_json(json.clone()).expect("verify");
+        // Flat thread: a single reply marker pointing at the root.
+        assert!(json.contains(&root));
+        assert!(json.contains("reply"));
     }
 }
