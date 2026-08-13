@@ -25,8 +25,10 @@ struct LiveChannelListView: View {
                                            description: Text("You don't have access to any channels yet."))
                 } else {
                     List(workspace.channels) { channel in
-                        NavigationLink(value: channel) { LiveChannelRow(channel: channel) }
-                            .accessibilityIdentifier("channel-\(channel.name)")
+                        NavigationLink(value: channel) {
+                            LiveChannelRow(channel: channel, unread: workspace.isUnread(channel.id))
+                        }
+                        .accessibilityIdentifier("channel-\(channel.name)")
                     }
                     .listStyle(.plain)
                 }
@@ -58,7 +60,7 @@ struct LiveChannelListView: View {
             // Screenshot hook: deep-link into a channel once connected.
             if connected, ProcessInfo.processInfo.arguments.contains("-uitestOpenLiveChannel"),
                path.isEmpty,
-               let channel = workspace.channels.first(where: { $0.name == "dev-rage" }) ?? workspace.channels.first {
+               let channel = workspace.channels.first(where: { $0.name == "general" }) ?? workspace.channels.first {
                 path = [channel]
             }
         }
@@ -67,12 +69,18 @@ struct LiveChannelListView: View {
 
 struct LiveChannelRow: View {
     let channel: ChannelMeta
+    var unread: Bool = false
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("# \(channel.name)").font(.body).fontWeight(.semibold)
+            Text("# \(channel.name)")
+                .font(.body).fontWeight(unread ? .bold : .semibold)
             if !channel.isOpen {
                 Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if unread {
+                Circle().fill(Color.accentColor).frame(width: 9, height: 9)
             }
         }
         .padding(.vertical, 4)

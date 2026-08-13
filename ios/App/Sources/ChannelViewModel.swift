@@ -23,7 +23,14 @@ final class ChannelViewModel {
     private let directory: [String: Person]
     private let profiles: ProfileStore?
     private let publish: (@Sendable (String) async -> Void)?
+    /// Called when the channel is opened (drives read-state).
+    var onOpen: (() -> Void)?
     private var raw: [Message]
+
+    /// pubkey → time their typing indicator expires.
+    private var typing: [String: Date] = [:]
+    private var lastTypingSent = Date.distantPast
+    private var pruneTimer: Timer?
 
     private(set) var timeline: ChannelTimeline
     /// messageID → emoji → set of reactor pubkeys.
@@ -140,5 +147,50 @@ final class ChannelViewModel {
         return byEmoji
             .map { (emoji: $0.key, count: $0.value.count, mine: $0.value.contains(myPubkey)) }
             .sorted { ($0.count, $1.emoji) > ($1.count, $0.emoji) }
+    }
+
+    // MARK: - Typing
+
+    /// Publish a typing indicator, throttled to at most once every 3s.
+    func notifyTyping() {
+        guard let publish else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastTypingSent) > 3 else { return }
+        lastTypingSent = now
+        guard let json = try? signer.typing(channelID: channelID) else { return }
+        Task { await publish(json) }
+    }
+
+    /// Record that `pubkey` is typing (expires in 8s).
+    func ingestTyping(_ pubkey: String) {
+        guard pubkey != myPubkey else { return }
+        typing[pubkey] = Date().addingTimeInterval(8)
+        ensurePruneTimer()
+    }
+
+    /// Display names of people currently typing (excluding me, excluding stale).
+    func typingNames() -> [String] {
+        let now = Date()
+        return typing
+            .filter { $0.value > now }
+            .keys
+            .map { displayName($0) }
+            .sorted()
+    }
+
+    private func ensurePruneTimer() {
+        guard pruneTimer == nil else { return }
+        pruneTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.pruneTyping() }
+        }
+    }
+
+    private func pruneTyping() {
+        let now = Date()
+        typing = typing.filter { $0.value > now }
+        if typing.isEmpty {
+            pruneTimer?.invalidate()
+            pruneTimer = nil
+        }
     }
 }

@@ -10,6 +10,8 @@ struct MessageComposer: View {
     /// Accessibility id for the send button (UI tests tap this).
     let sendIdentifier: String
     let onSend: () -> Void
+    /// Called as the user types (for typing indicators).
+    var onTyping: (() -> Void)? = nil
 
     @FocusState private var focused: Bool
 
@@ -25,6 +27,9 @@ struct MessageComposer: View {
                     .focused($focused)
                     .padding(.leading, 14)
                     .padding(.vertical, 8)
+                    .onChange(of: text) { _, newValue in
+                        if !newValue.isEmpty { onTyping?() }
+                    }
 
                 Button(action: send) {
                     Image(systemName: "arrow.up.circle.fill")

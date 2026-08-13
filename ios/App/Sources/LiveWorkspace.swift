@@ -15,8 +15,10 @@ final class LiveWorkspace {
     let identity: BuzzIdentity
     let profiles = ProfileStore()
     let images: AuthedImageStore
+    let readState = ReadState()
     private(set) var channels: [ChannelMeta] = []
     private(set) var connected = false
+    private var latestAt: [String: Date] = [:]
 
     private let relayURL: URL
     private let client: RelayClient
@@ -66,8 +68,14 @@ final class LiveWorkspace {
             imageStore: images,
             publish: { json in try? await client.publish(eventJSON: json) }
         )
+        vm.onOpen = { [weak self] in self?.readState.markRead(channel.id) }
         vms[channel.id] = vm
         return vm
+    }
+
+    /// Whether a channel has messages newer than its last-read mark.
+    func isUnread(_ channelID: String) -> Bool {
+        readState.isUnread(channelID, latestAt: latestAt[channelID])
     }
 
     // MARK: - Event routing
@@ -87,9 +95,17 @@ final class LiveWorkspace {
                    let vm = vms[channel] {
                     vm.ingestReaction(reaction)
                 }
+            } else if sub.hasPrefix("typing-") {
+                let channelID = String(sub.dropFirst("typing-".count))
+                if let pubkey = Self.pubkey(fromJSON: json) {
+                    vms[channelID]?.ingestTyping(pubkey)
+                }
             } else if let vm = vms[sub], let message = Message(eventJSON: json) {
                 vm.ingest(message)
                 messageChannel[message.id] = sub
+                if latestAt[sub] == nil || message.createdAt > latestAt[sub]! {
+                    latestAt[sub] = message.createdAt
+                }
                 await resolveProfile(for: message.pubkey)
                 await resolveReactions(for: message.id)
             }
@@ -103,6 +119,10 @@ final class LiveWorkspace {
                     await client.subscribe(
                         id: channel.id,
                         filtersJSON: "[{\"kinds\":[9],\"#h\":[\"\(channel.id)\"],\"limit\":100}]"
+                    )
+                    await client.subscribe(
+                        id: "typing-\(channel.id)",
+                        filtersJSON: "[{\"kinds\":[20002],\"#h\":[\"\(channel.id)\"]}]"
                     )
                 }
             }
@@ -127,6 +147,12 @@ final class LiveWorkspace {
         reactionTargets.insert(messageID)
         let ids = reactionTargets.map { "\"\($0)\"" }.joined(separator: ",")
         await client.subscribe(id: "reactions", filtersJSON: "[{\"kinds\":[7],\"#e\":[\(ids)]}]")
+    }
+
+    private static func pubkey(fromJSON json: String) -> String? {
+        guard let data = json.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return obj["pubkey"] as? String
     }
 }
 

@@ -12,6 +12,7 @@ struct ChannelView: View {
     var body: some View {
         VStack(spacing: 0) {
             timeline
+            typingIndicator
             composer
         }
         .navigationTitle("#\(vm.channelName)")
@@ -26,6 +27,7 @@ struct ChannelView: View {
             }
         }
         .onAppear {
+            vm.onOpen?()
             if ProcessInfo.processInfo.arguments.contains("-uitestOpenThread"), openThread == nil {
                 openThread = vm.timeline.topLevel.first { vm.timeline.summary(forRoot: $0.id) != nil }
                     ?? vm.timeline.topLevel.first { $0.id == Seed.deployRootID }
@@ -59,10 +61,33 @@ struct ChannelView: View {
         MessageComposer(
             placeholder: "Message #\(vm.channelName)",
             text: $draft,
-            sendIdentifier: "sendMessage"
-        ) {
-            vm.post(draft)
-            draft = ""
+            sendIdentifier: "sendMessage",
+            onSend: {
+                vm.post(draft)
+                draft = ""
+            },
+            onTyping: { vm.notifyTyping() }
+        )
+    }
+
+    @ViewBuilder private var typingIndicator: some View {
+        let names = vm.typingNames()
+        if !names.isEmpty {
+            HStack(spacing: 6) {
+                Text(typingText(names))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 16).padding(.vertical, 4)
+            .transition(.opacity)
+        }
+    }
+
+    private func typingText(_ names: [String]) -> String {
+        switch names.count {
+        case 1: return "\(names[0]) is typing…"
+        case 2: return "\(names[0]) and \(names[1]) are typing…"
+        default: return "\(names[0]) and \(names.count - 1) others are typing…"
         }
     }
 }

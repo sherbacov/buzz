@@ -280,6 +280,15 @@ pub fn sign_reaction(
     sign_json(builder, &keys)
 }
 
+/// Build and sign a typing indicator (kind 20002, ephemeral) for a channel.
+/// Content is empty; scoped by the `h` tag. Fire-and-forget.
+#[uniffi::export]
+pub fn sign_typing(secret: String, channel_id: String) -> Result<String, BuzzFfiError> {
+    let keys = parse_keys(&secret)?;
+    let tags = vec![parse_tag(["h", &channel_id])?];
+    sign_json(EventBuilder::new(Kind::Custom(20002), "").tags(tags), &keys)
+}
+
 /// Build and sign a BUD-01 Blossom `t=get` auth event (kind 24242) for
 /// downloading relay media. Server-scoped: one token authorizes every blob on
 /// `server_host` until it expires (600s). The caller sends it as
@@ -462,5 +471,13 @@ mod tests {
         verify_event_json(token.clone()).expect("verify token");
         assert!(token.contains("24242"));
         assert!(token.contains("buzz.example"));
+
+        let typing = sign_typing(
+            kp.secret_hex.clone(),
+            "3f2504e0-4f89-41d3-9a0c-0305e82c3301".to_string(),
+        )
+        .expect("typing");
+        verify_event_json(typing.clone()).expect("verify typing");
+        assert!(typing.contains("20002"));
     }
 }

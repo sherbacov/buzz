@@ -70,15 +70,29 @@ struct MarkdownText: View {
         }
     }
 
-    /// Inline Markdown (bold/italic/code/links) for one line of text.
+    /// Inline Markdown (bold/italic/code/links) for one line of text, with
+    /// `@mentions` highlighted.
     private func inline(_ s: String) -> Text {
-        if let attributed = try? AttributedString(
+        var attributed = (try? AttributedString(
             markdown: s,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
-            return Text(attributed)
+        )) ?? AttributedString(s)
+        Self.highlightMentions(&attributed)
+        return Text(attributed)
+    }
+
+    /// Color `@name` mentions in the accent color.
+    static func highlightMentions(_ attr: inout AttributedString) {
+        let plain = String(attr.characters)
+        guard let regex = try? Regex("@[\\p{L}0-9_\\-]+") else { return }
+        for match in plain.matches(of: regex) {
+            let lower = plain.distance(from: plain.startIndex, to: match.range.lowerBound)
+            let upper = plain.distance(from: plain.startIndex, to: match.range.upperBound)
+            let a = attr.index(attr.startIndex, offsetByCharacters: lower)
+            let b = attr.index(attr.startIndex, offsetByCharacters: upper)
+            attr[a..<b].foregroundColor = .accentColor
+            attr[a..<b].font = .body.weight(.semibold)
         }
-        return Text(s)
     }
 
     private func headingFont(_ level: Int) -> Font {

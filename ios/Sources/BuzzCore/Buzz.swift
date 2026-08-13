@@ -104,6 +104,11 @@ public struct BuzzSigner: Sendable {
         try signReaction(secret: secret, targetEventId: targetID, emoji: emoji)
     }
 
+    /// Build + sign an ephemeral typing indicator (kind 20002) for a channel.
+    public func typing(channelID: String) throws -> String {
+        try signTyping(secret: secret, channelId: channelID)
+    }
+
     /// Build + sign a NIP-42 auth event answering a relay challenge.
     public func authEvent(challenge: String, relayURL: String) throws -> String {
         try signAuthEvent(secret: secret, challenge: challenge, relayUrl: relayURL)
