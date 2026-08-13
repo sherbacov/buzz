@@ -1,0 +1,28 @@
+[package]
+name = "buzz-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "UniFFI wrapper exposing buzz-core + buzz-sdk to native clients (Swift/Kotlin)."
+
+[lib]
+# `staticlib` for the iOS device/simulator link, `cdylib` for uniffi-bindgen's
+# `--library` metadata extraction, `lib` so the `uniffi-bindgen` bin can use it.
+crate-type = ["lib", "staticlib", "cdylib"]
+name = "buzz_ffi"
+
+[dependencies]
+buzz-core = { path = "../buzz-core" }
+buzz-sdk = { path = "../buzz-sdk" }
+nostr = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+uniffi = { version = "0.28", features = ["cli"] }
+
+[build-dependencies]
+uniffi = { version = "0.28", features = ["build"] }
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"

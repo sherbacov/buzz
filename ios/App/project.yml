@@ -1,0 +1,35 @@
+# XcodeGen manifest for the Buzz SwiftUI app.
+#
+# Generate the Xcode project with:  (brew install xcodegen)
+#   cd ios/App && xcodegen generate
+# then open BuzzApp.xcodeproj. The BuzzCore SwiftPM package (../) provides the
+# Rust core; run scripts/ios-build-core.sh first so the xcframework exists.
+name: BuzzApp
+options:
+  bundleIdPrefix: com.block.buzz
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  BuzzCore:
+    path: ../
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  BuzzApp:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    dependencies:
+      - package: BuzzCore
+        product: BuzzCore
+    info:
+      path: Generated/Info.plist
+      properties:
+        UILaunchScreen: {}
+        CFBundleDisplayName: Buzz

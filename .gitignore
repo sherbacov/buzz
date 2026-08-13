@@ -72,3 +72,12 @@ identity.key
 
 # Helm dependency tarballs — regenerable from Chart.lock via `helm dependency build`
 deploy/charts/*/charts/*.tgz
+
+# iOS native app — generated artifacts (regenerable via scripts/ios-build-core.sh)
+ios/Frameworks/
+ios/Sources/BuzzCore/Generated/
+ios/.build-gen/
+ios/.build/
+ios/.swiftpm/
+ios/App/BuzzApp.xcodeproj/
+ios/App/Generated/
