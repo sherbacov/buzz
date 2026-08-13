@@ -17,6 +17,8 @@ final class ChannelViewModel {
     let channelName: String
     let myPubkey: String
 
+    let imageStore: AuthedImageStore?
+
     private let signer: BuzzSigner
     private let directory: [String: Person]
     private let profiles: ProfileStore?
@@ -32,6 +34,7 @@ final class ChannelViewModel {
         seed: [Message] = [],
         directory: [String: Person] = Seed.directory,
         profiles: ProfileStore? = nil,
+        imageStore: AuthedImageStore? = nil,
         publish: (@Sendable (String) async -> Void)? = nil
     ) {
         self.channelID = channelID
@@ -40,6 +43,7 @@ final class ChannelViewModel {
         self.signer = BuzzSigner(secret: identity.secretHex)
         self.directory = directory
         self.profiles = profiles
+        self.imageStore = imageStore
         self.publish = publish
         self.raw = seed
         self.timeline = ChannelTimeline(seed)

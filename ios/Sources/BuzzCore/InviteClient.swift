@@ -49,17 +49,9 @@ public struct InviteClient: Sendable {
             throw InviteError.badURL
         }
         let body = try JSONSerialization.data(withJSONObject: ["code": code])
-        let payloadHex = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
-        let nonce = UUID().uuidString
-
-        let authEvent = try signHttpAuth(
-            secret: identity.secretHex,
-            url: url.absoluteString,
-            method: "POST",
-            nonce: nonce,
-            payloadSha256Hex: payloadHex
+        let authHeader = try NIP98.authorization(
+            secret: identity.secretHex, url: url, method: "POST", body: body
         )
-        let authHeader = "Nostr " + Data(authEvent.utf8).base64EncodedString()
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"

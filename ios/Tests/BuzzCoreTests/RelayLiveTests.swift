@@ -149,4 +149,72 @@ final class RelayLiveTests: XCTestCase {
         XCTAssertNotNil(channelID, "expected to discover a channel")
         XCTAssertTrue(reachedEose, "expected EOSE on the message subscription (read access granted)")
     }
+
+    func testProfilesHavePicturesOrNot() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["BUZZ_LIVE"] != nil,
+            "set BUZZ_LIVE=1 to run the live relay smoke test"
+        )
+        let shareURL = "https://buzz.dgtlnet.com/invite/v2.DlIIG2we-4B-UEn6m2UhN-QE5ndYspit1LSUblg1e4c"
+        let parsed = try XCTUnwrap(InviteClient.parse(shareURL: shareURL))
+        let identity = try BuzzIdentity.generate()
+        _ = try await InviteClient(httpsBase: parsed.httpsBase).claim(code: parsed.code, identity: identity)
+
+        let client = RelayClient(relayURL: parsed.relayURL, signer: BuzzSigner(secret: identity.secretHex))
+        await client.start()
+        await client.subscribe(id: "disc", filtersJSON: "[{\"kinds\":[39000]}]")
+
+        // Discover a channel, read its messages, then fetch author profiles.
+        // Bounded overall by a timeout so it never hangs.
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                var channelID: String?
+                var authors = Set<String>()
+                var profilesSubscribed = false
+                var names: [String] = []
+                for await event in client.events {
+                    switch event {
+                    case .event(let sub, let json):
+                        if sub == "disc" {
+                            if let m = ChannelMeta(eventJSON: json) {
+                                names.append(m.name)
+                                if channelID == nil, m.name == "general" { channelID = m.id }
+                            }
+                        } else if sub == "msgs", let m = Message(eventJSON: json) {
+                            authors.insert(m.pubkey)
+                        } else if sub == "profiles" {
+                            let p = Profile(eventJSON: json)
+                            print("DIAG PROFILE name=\(p?.name ?? "?") picture=\(p?.pictureURL ?? "nil")")
+                            print("DIAG RAW \(json.prefix(500))")
+                        }
+                    case .eose(let sub):
+                        if sub == "disc" {
+                            print("DIAG disc eose: channels=\(names) generalID=\(channelID ?? "nil")")
+                            if let id = channelID {
+                                await client.subscribe(id: "msgs", filtersJSON: "[{\"kinds\":[9],\"#h\":[\"\(id)\"],\"limit\":50}]")
+                            } else { return }
+                        } else if sub == "msgs" {
+                            print("DIAG msgs eose: authors=\(authors.count)")
+                            if !profilesSubscribed, !authors.isEmpty {
+                                profilesSubscribed = true
+                                let list = authors.map { "\"\($0)\"" }.joined(separator: ",")
+                                await client.subscribe(id: "profiles", filtersJSON: "[{\"kinds\":[0],\"authors\":[\(list)]}]")
+                            } else { return }
+                        } else if sub == "profiles" {
+                            print("DIAG profiles eose")
+                            return
+                        }
+                    case .closed(let sub, let reason):
+                        print("DIAG closed \(sub): \(reason)")
+                    }
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+            }
+            await group.next()
+            group.cancelAll()
+        }
+        await client.stop()
+    }
 }

@@ -17,10 +17,18 @@ struct Avatar: View {
     var name: String = ""
     let pubkey: String
     var size: CGFloat = 32
+    /// For relay media that needs a NIP-98 header (AsyncImage can't send one).
+    var imageStore: AuthedImageStore? = nil
 
     var body: some View {
         Group {
-            if let url = pictureURL {
+            if let url = pictureURL, let store = imageStore {
+                if let image = store.image(for: url) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    glyph
+                }
+            } else if let url = pictureURL {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFill()
@@ -66,11 +74,13 @@ struct AvatarCluster: View {
     let people: [AvatarInfo]
     var size: CGFloat = 22
     var max: Int = 3
+    var imageStore: AuthedImageStore? = nil
 
     var body: some View {
         HStack(spacing: -size * 0.35) {
             ForEach(Array(people.prefix(max).enumerated()), id: \.offset) { _, info in
-                Avatar(emoji: info.emoji, pictureURL: info.pictureURL, name: info.name, pubkey: info.pubkey, size: size)
+                Avatar(emoji: info.emoji, pictureURL: info.pictureURL, name: info.name,
+                       pubkey: info.pubkey, size: size, imageStore: imageStore)
                     .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
             }
         }

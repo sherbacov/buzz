@@ -263,6 +263,42 @@ pub fn sign_channel_reply(
     sign_json(builder, &keys)
 }
 
+/// Build, sign, and serialize a NIP-25 reaction (kind 7) to `target_event_id`.
+/// `emoji` is the reaction content (e.g. "👍", "❤️").
+#[uniffi::export]
+pub fn sign_reaction(
+    secret: String,
+    target_event_id: String,
+    emoji: String,
+) -> Result<String, BuzzFfiError> {
+    let keys = parse_keys(&secret)?;
+    let target = EventId::from_hex(&target_event_id).map_err(|e| BuzzFfiError::InvalidInput {
+        msg: format!("target_event_id: {e}"),
+    })?;
+    let builder = buzz_sdk::build_reaction(target, &emoji)
+        .map_err(|e| BuzzFfiError::InvalidInput { msg: e.to_string() })?;
+    sign_json(builder, &keys)
+}
+
+/// Build and sign a BUD-01 Blossom `t=get` auth event (kind 24242) for
+/// downloading relay media. Server-scoped: one token authorizes every blob on
+/// `server_host` until it expires (600s). The caller sends it as
+/// `Authorization: Nostr <base64>`.
+#[uniffi::export]
+pub fn sign_blossom_get(secret: String, server_host: String) -> Result<String, BuzzFfiError> {
+    let keys = parse_keys(&secret)?;
+    let expiration = (nostr::Timestamp::now().as_secs() + 600).to_string();
+    let tags = vec![
+        parse_tag(["t", "get"])?,
+        parse_tag(["expiration", &expiration])?,
+        parse_tag(["server", &server_host])?,
+    ];
+    sign_json(
+        EventBuilder::new(Kind::Custom(24242), "Get buzz-media").tags(tags),
+        &keys,
+    )
+}
+
 /// Build and sign a NIP-98 HTTP-auth event (kind 27235) for an authenticated
 /// HTTP request (e.g. redeeming an invite via `POST /api/invites/claim`).
 ///
@@ -411,5 +447,20 @@ mod tests {
         assert!(json.contains("27235"));
         assert!(json.contains("https://buzz.example/api/invites/claim"));
         assert!(json.contains("payload"));
+    }
+
+    #[test]
+    fn reaction_and_blossom_get_are_valid() {
+        let kp = generate_keypair().expect("generate");
+        let reaction = sign_reaction(kp.secret_hex.clone(), "a".repeat(64), "👍".to_string())
+            .expect("sign reaction");
+        verify_event_json(reaction.clone()).expect("verify reaction");
+        assert!(reaction.contains("👍"));
+
+        let token = sign_blossom_get(kp.secret_hex.clone(), "buzz.example".to_string())
+            .expect("blossom get");
+        verify_event_json(token.clone()).expect("verify token");
+        assert!(token.contains("24242"));
+        assert!(token.contains("buzz.example"));
     }
 }

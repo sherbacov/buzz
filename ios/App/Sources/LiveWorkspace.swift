@@ -14,6 +14,7 @@ import BuzzCore
 final class LiveWorkspace {
     let identity: BuzzIdentity
     let profiles = ProfileStore()
+    let images: AuthedImageStore
     private(set) var channels: [ChannelMeta] = []
     private(set) var connected = false
 
@@ -26,6 +27,7 @@ final class LiveWorkspace {
     init(identity: BuzzIdentity, relayURL: URL) {
         self.identity = identity
         self.relayURL = relayURL
+        self.images = AuthedImageStore(secret: identity.secretHex)
         self.client = RelayClient(relayURL: relayURL, signer: BuzzSigner(secret: identity.secretHex))
     }
 
@@ -59,6 +61,7 @@ final class LiveWorkspace {
             channelName: channel.name,
             directory: [:],
             profiles: profiles,
+            imageStore: images,
             publish: { json in try? await client.publish(eventJSON: json) }
         )
         vms[channel.id] = vm
