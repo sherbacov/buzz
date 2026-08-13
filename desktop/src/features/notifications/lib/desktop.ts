@@ -6,7 +6,11 @@ import {
   onAction,
   requestPermission,
 } from "@tauri-apps/plugin-notification";
-import { isLinuxPlatform, isMacPlatform } from "@/shared/lib/platform";
+import {
+  isLinuxPlatform,
+  isMacPlatform,
+  isWindowsPlatform,
+} from "@/shared/lib/platform";
 
 // Backend event emitted when a native Linux notification is clicked or a
 // queued macOS activation becomes available. See src-tauri notification code.
@@ -14,6 +18,8 @@ const NATIVE_NOTIFICATION_ACTIVATED_EVENT = "native-notification-activated";
 const TAKE_PENDING_MACOS_NOTIFICATION_ACTIVATIONS = "take_pending_activations";
 const MACOS_NOTIFICATION_PERMISSION_STATE = "notification_permission_state";
 const REQUEST_MACOS_NOTIFICATION_ACCESS = "request_notification_access";
+const NOTIFICATION_PLUGIN_IS_PERMISSION_GRANTED =
+  "plugin:notification|is_permission_granted";
 
 export type DesktopNotificationPermissionState =
   | NotificationPermission
@@ -143,6 +149,30 @@ export async function getDesktopNotificationPermissionState(): Promise<DesktopNo
       if (!shouldUseMacDevelopmentFallback(error)) {
         return "default";
       }
+    }
+  }
+
+  // block/buzz#2445 — the notification plugin's injected shim bootstraps its
+  // cached permission on Windows by testing its own still-"default" getter
+  // against "granted" (tauri-apps/plugins-workspace#3512), so
+  // `window.Notification.permission` reads "denied" from the first tick of
+  // every launch even though the backend grants unconditionally. Ask the
+  // backend directly — the plugin's `isPermissionGranted()` helper short
+  // circuits on the same poisoned value, so it cannot answer this. Report
+  // "default" rather than "denied" when the backend withholds, so the request
+  // path stays open; `requestPermission()` repairs the shim's cached value.
+  if (
+    isTauri() &&
+    isWindowsPlatform() &&
+    window.Notification.permission !== "granted"
+  ) {
+    try {
+      const granted = await invoke<boolean | null>(
+        NOTIFICATION_PLUGIN_IS_PERMISSION_GRANTED,
+      );
+      return granted ? "granted" : "default";
+    } catch {
+      return "default";
     }
   }
 
