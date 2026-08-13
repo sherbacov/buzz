@@ -36,19 +36,13 @@ struct ThreadView: View {
     }
 
     private var composer: some View {
-        HStack(spacing: 8) {
-            TextField("Reply…", text: $draft, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-            Button {
-                vm.reply(toRoot: root.id, draft)
-                draft = ""
-            } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.title2)
-            }
-            .accessibilityIdentifier("sendReply")
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        MessageComposer(
+            placeholder: "Reply…",
+            text: $draft,
+            sendIdentifier: "sendReply"
+        ) {
+            vm.reply(toRoot: root.id, draft)
+            draft = ""
         }
-        .padding(12)
-        .background(.bar)
     }
 }

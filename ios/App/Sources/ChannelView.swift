@@ -45,20 +45,14 @@ struct ChannelView: View {
     }
 
     private var composer: some View {
-        HStack(spacing: 8) {
-            TextField("Message #\(vm.channelName)", text: $draft, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-            Button {
-                vm.post(draft)
-                draft = ""
-            } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.title2)
-            }
-            .accessibilityIdentifier("sendMessage")
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        MessageComposer(
+            placeholder: "Message #\(vm.channelName)",
+            text: $draft,
+            sendIdentifier: "sendMessage"
+        ) {
+            vm.post(draft)
+            draft = ""
         }
-        .padding(12)
-        .background(.bar)
     }
 }
 
