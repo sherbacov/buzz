@@ -14,6 +14,7 @@ import BuzzCore
 final class LiveWorkspace {
     let identity: BuzzIdentity
     let profiles = ProfileStore()
+    let agents = AgentRegistry()
     let images: AuthedImageStore
     let readState = ReadState()
     private(set) var channels: [ChannelMeta] = []
@@ -65,6 +66,7 @@ final class LiveWorkspace {
             channelName: channel.name,
             directory: [:],
             profiles: profiles,
+            agents: agents,
             imageStore: images,
             publish: { json in try? await client.publish(eventJSON: json) }
         )
@@ -89,6 +91,11 @@ final class LiveWorkspace {
                 }
             } else if sub == "profiles" {
                 if let profile = Profile(eventJSON: json) { profiles.ingest(profile) }
+            } else if sub == "agents" {
+                if let pubkey = Self.pubkey(fromJSON: json) {
+                    agents.add(pubkey)
+                    await resolveProfile(for: pubkey) // fetch the agent's name/avatar
+                }
             } else if sub == "reactions" {
                 if let reaction = Reaction(eventJSON: json),
                    let channel = messageChannel[reaction.targetID],
@@ -113,6 +120,8 @@ final class LiveWorkspace {
             if sub == "disc" {
                 channels.sort { $0.name < $1.name }
                 connected = true
+                // Discover mentionable agents (kind:10100) across the community.
+                await client.subscribe(id: "agents", filtersJSON: "[{\"kinds\":[10100]}]")
                 // Eagerly create each channel's VM and subscribe to its messages.
                 for channel in channels {
                     _ = viewModel(for: channel)

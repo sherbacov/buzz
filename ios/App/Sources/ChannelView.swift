@@ -31,7 +31,7 @@ struct ChannelView: View {
         .onAppear {
             vm.onOpen?()
             if ProcessInfo.processInfo.arguments.contains("-uitestDraft"), draft.isEmpty {
-                draft = "hey @a"
+                draft = "hey @"
             }
             if ProcessInfo.processInfo.arguments.contains("-uitestOpenThread"), openThread == nil {
                 openThread = vm.timeline.topLevel.first { vm.timeline.summary(forRoot: $0.id) != nil }
@@ -96,6 +96,13 @@ struct ChannelView: View {
                                 Avatar(emoji: candidate.avatar.emoji, pictureURL: candidate.avatar.pictureURL,
                                        name: candidate.name, pubkey: candidate.id, size: 26, imageStore: vm.imageStore)
                                 Text(candidate.name).font(.subheadline)
+                                if candidate.isAgent {
+                                    Text("AGENT")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                                        .foregroundStyle(.tint)
+                                }
                                 Spacer()
                             }
                             .padding(.horizontal, 14).padding(.vertical, 7)

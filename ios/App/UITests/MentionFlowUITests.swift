@@ -34,6 +34,23 @@ final class MentionFlowUITests: XCTestCase {
         XCTAssertTrue(value.contains("@Alice"), "expected @Alice in the composer, got '\(value)'")
     }
 
+    func testAgentAppearsInMentions() {
+        let app = XCUIApplication()
+        openEngineering(app)
+
+        let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("@h")
+
+        // The seeded agent (helper-bot) is mentionable even though it never posted.
+        let bot = app.buttons["mention-helper-bot"]
+        XCTAssertTrue(bot.waitForExistence(timeout: 5), "expected the agent in @-suggestions")
+        bot.tap()
+        let value = (field.value as? String) ?? ""
+        XCTAssertTrue(value.contains("@helper-bot"), "expected @helper-bot inserted, got '\(value)'")
+    }
+
     func testTapAuthorInsertsMention() {
         let app = XCUIApplication()
         openEngineering(app)

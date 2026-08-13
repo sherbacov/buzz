@@ -22,6 +22,7 @@ final class ChannelViewModel {
     private let signer: BuzzSigner
     private let directory: [String: Person]
     private let profiles: ProfileStore?
+    private let agents: AgentRegistry?
     private let publish: (@Sendable (String) async -> Void)?
     /// Called when the channel is opened (drives read-state).
     var onOpen: (() -> Void)?
@@ -43,6 +44,7 @@ final class ChannelViewModel {
         seed: [Message] = [],
         directory: [String: Person] = Seed.directory,
         profiles: ProfileStore? = nil,
+        agents: AgentRegistry? = nil,
         imageStore: AuthedImageStore? = nil,
         publish: (@Sendable (String) async -> Void)? = nil
     ) {
@@ -52,6 +54,7 @@ final class ChannelViewModel {
         self.signer = BuzzSigner(secret: identity.secretHex)
         self.directory = directory
         self.profiles = profiles
+        self.agents = agents
         self.imageStore = imageStore
         self.publish = publish
         self.raw = seed
@@ -108,10 +111,12 @@ final class ChannelViewModel {
         let id: String      // pubkey
         let name: String
         let avatar: AvatarInfo
+        let isAgent: Bool
     }
 
-    /// Candidates (users + agents) matching a partial `@query`, from the people
-    /// known in this channel (profiles + seed directory).
+    /// Candidates (users + agents) matching a partial `@query`. Users come from
+    /// known profiles + the seed directory; agents come from the kind:10100
+    /// registry and are included even if they've never posted.
     func mentionCandidates(_ query: String) -> [MentionCandidate] {
         var names: [String: String] = [:]
         if let profiles {
@@ -120,13 +125,32 @@ final class ChannelViewModel {
             }
         }
         for (pubkey, person) in directory { names[pubkey] = person.name }
+        // Ensure every known agent is mentionable, named or not.
+        if let agents {
+            for pubkey in agents.agents where names[pubkey] == nil {
+                names[pubkey] = profiles?.name(for: pubkey) ?? String(pubkey.prefix(8))
+            }
+        }
 
         let q = query.lowercased()
         return names
             .filter { q.isEmpty || $0.value.lowercased().contains(q) }
-            .sorted { $0.value.lowercased() < $1.value.lowercased() }
+            .sorted { lhs, rhs in
+                // Agents first, then alphabetical.
+                let la = agents?.isAgent(lhs.key) ?? false
+                let ra = agents?.isAgent(rhs.key) ?? false
+                if la != ra { return la }
+                return lhs.value.lowercased() < rhs.value.lowercased()
+            }
             .prefix(6)
-            .map { MentionCandidate(id: $0.key, name: $0.value, avatar: avatarInfo($0.key)) }
+            .map {
+                MentionCandidate(
+                    id: $0.key,
+                    name: $0.value,
+                    avatar: avatarInfo($0.key),
+                    isAgent: agents?.isAgent($0.key) ?? false
+                )
+            }
     }
 
     func reply(toRoot rootID: String, _ content: String) {

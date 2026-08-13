@@ -25,10 +25,15 @@ enum Seed {
     static let alice = Person(pubkey: String(repeating: "a1", count: 32), name: "Alice", emoji: "🦊")
     static let bob = Person(pubkey: String(repeating: "b2", count: 32), name: "Bob", emoji: "🐻")
     static let carol = Person(pubkey: String(repeating: "c3", count: 32), name: "Carol", emoji: "🦉")
+    /// A mentionable agent — appears in @-suggestions even without posting.
+    static let helperBot = Person(pubkey: String(repeating: "bb", count: 32), name: "helper-bot", emoji: "🤖")
 
     static var directory: [String: Person] {
-        [alice.pubkey: alice, bob.pubkey: bob, carol.pubkey: carol]
+        [alice.pubkey: alice, bob.pubkey: bob, carol.pubkey: carol, helperBot.pubkey: helperBot]
     }
+
+    /// Agent pubkeys (kind:10100 in live mode; seeded here for the demo).
+    static let agentPubkeys: Set<String> = [helperBot.pubkey]
 
     static func name(for pubkey: String) -> String {
         directory[pubkey]?.name ?? String(pubkey.prefix(8))

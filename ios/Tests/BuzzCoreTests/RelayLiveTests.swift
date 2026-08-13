@@ -217,4 +217,40 @@ final class RelayLiveTests: XCTestCase {
         }
         await client.stop()
     }
+
+    func testDiscoversAgents() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["BUZZ_LIVE"] != nil,
+            "set BUZZ_LIVE=1 to run the live relay smoke test"
+        )
+        let shareURL = "https://buzz.dgtlnet.com/invite/v2.DlIIG2we-4B-UEn6m2UhN-QE5ndYspit1LSUblg1e4c"
+        let parsed = try XCTUnwrap(InviteClient.parse(shareURL: shareURL))
+        let identity = try BuzzIdentity.generate()
+        _ = try await InviteClient(httpsBase: parsed.httpsBase).claim(code: parsed.code, identity: identity)
+
+        let client = RelayClient(relayURL: parsed.relayURL, signer: BuzzSigner(secret: identity.secretHex))
+        await client.start()
+        await client.subscribe(id: "agents", filtersJSON: "[{\"kinds\":[10100]}]")
+
+        var agentPubkeys: [String] = []
+        _ = await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await event in client.events {
+                    if case .event(let sub, let json) = event, sub == "agents",
+                       let data = json.data(using: .utf8),
+                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let pubkey = obj["pubkey"] as? String {
+                        agentPubkeys.append(pubkey)
+                    }
+                    if case .eose(let sub) = event, sub == "agents" { return }
+                }
+            }
+            group.addTask { try? await Task.sleep(nanoseconds: 10_000_000_000) }
+            await group.next()
+            group.cancelAll()
+        }
+        await client.stop()
+
+        print("LIVE agents (kind:10100) → \(agentPubkeys.count): \(agentPubkeys.map { String($0.prefix(8)) })")
+    }
 }

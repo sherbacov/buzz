@@ -13,17 +13,25 @@ import BuzzCore
 final class WorkspaceModel {
     let identity: BuzzIdentity
     let channels: [Channel]
+    let agents = AgentRegistry()
 
     private var cache: [String: ChannelViewModel] = [:]
 
     init(identity: BuzzIdentity, channels: [Channel] = Seed.channels()) {
         self.identity = identity
         self.channels = channels
+        Seed.agentPubkeys.forEach { agents.add($0) }
     }
 
     func viewModel(for channel: Channel) -> ChannelViewModel {
         if let existing = cache[channel.id] { return existing }
-        let vm = ChannelViewModel(identity: identity, channel: channel)
+        let vm = ChannelViewModel(
+            identity: identity,
+            channelID: channel.id,
+            channelName: channel.name,
+            seed: channel.seed,
+            agents: agents
+        )
         cache[channel.id] = vm
         return vm
     }
