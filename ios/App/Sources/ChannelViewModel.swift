@@ -94,12 +94,39 @@ final class ChannelViewModel {
 
     // MARK: - Compose (real signing via the Rust core)
 
-    func post(_ content: String) {
+    func post(_ content: String, mentions: [String] = []) {
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty,
-              let json = try? signer.channelMessage(channelID: channelID, content: text),
+              let json = try? signer.channelMessage(channelID: channelID, content: text, mentions: mentions),
               let message = Message(eventJSON: json) else { return }
         send(message, json)
+    }
+
+    // MARK: - Mention autocomplete
+
+    struct MentionCandidate: Identifiable, Equatable {
+        let id: String      // pubkey
+        let name: String
+        let avatar: AvatarInfo
+    }
+
+    /// Candidates (users + agents) matching a partial `@query`, from the people
+    /// known in this channel (profiles + seed directory).
+    func mentionCandidates(_ query: String) -> [MentionCandidate] {
+        var names: [String: String] = [:]
+        if let profiles {
+            for (pubkey, profile) in profiles.profiles {
+                if let name = profile.name { names[pubkey] = name }
+            }
+        }
+        for (pubkey, person) in directory { names[pubkey] = person.name }
+
+        let q = query.lowercased()
+        return names
+            .filter { q.isEmpty || $0.value.lowercased().contains(q) }
+            .sorted { $0.value.lowercased() < $1.value.lowercased() }
+            .prefix(6)
+            .map { MentionCandidate(id: $0.key, name: $0.value, avatar: avatarInfo($0.key)) }
     }
 
     func reply(toRoot rootID: String, _ content: String) {

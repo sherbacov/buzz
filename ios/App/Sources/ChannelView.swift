@@ -8,10 +8,12 @@ struct ChannelView: View {
     let vm: ChannelViewModel
     @State private var draft = ""
     @State private var openThread: Message?
+    @State private var mentionPubkeys: Set<String> = []
 
     var body: some View {
         VStack(spacing: 0) {
             timeline
+            mentionSuggestions
             typingIndicator
             composer
         }
@@ -28,6 +30,9 @@ struct ChannelView: View {
         }
         .onAppear {
             vm.onOpen?()
+            if ProcessInfo.processInfo.arguments.contains("-uitestDraft"), draft.isEmpty {
+                draft = "hey @a"
+            }
             if ProcessInfo.processInfo.arguments.contains("-uitestOpenThread"), openThread == nil {
                 openThread = vm.timeline.topLevel.first { vm.timeline.summary(forRoot: $0.id) != nil }
                     ?? vm.timeline.topLevel.first { $0.id == Seed.deployRootID }
@@ -45,7 +50,7 @@ struct ChannelView: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(vm.timeline.topLevel) { message in
                     VStack(alignment: .leading, spacing: 6) {
-                        MessageRow(vm: vm, message: message)
+                        MessageRow(vm: vm, message: message, onMention: insertMention)
                         if let summary = vm.timeline.summary(forRoot: message.id) {
                             ThreadRepliesRow(vm: vm, summary: summary)
                                 .onTapGesture { openThread = message }
@@ -63,11 +68,62 @@ struct ChannelView: View {
             text: $draft,
             sendIdentifier: "sendMessage",
             onSend: {
-                vm.post(draft)
+                vm.post(draft, mentions: Array(mentionPubkeys))
                 draft = ""
+                mentionPubkeys = []
             },
             onTyping: { vm.notifyTyping() }
         )
+    }
+
+    // MARK: - Mentions
+
+    /// The partial `@query` currently being typed at the end of the draft.
+    private var mentionQuery: String? {
+        guard let range = draft.range(of: "(^|\\s)@[\\p{L}0-9_\\-]*$", options: .regularExpression),
+              let at = draft[range].lastIndex(of: "@") else { return nil }
+        return String(draft[draft.index(after: at)...])
+    }
+
+    @ViewBuilder private var mentionSuggestions: some View {
+        if let query = mentionQuery {
+            let candidates = vm.mentionCandidates(query)
+            if !candidates.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(candidates) { candidate in
+                        Button { pickMention(candidate) } label: {
+                            HStack(spacing: 10) {
+                                Avatar(emoji: candidate.avatar.emoji, pictureURL: candidate.avatar.pictureURL,
+                                       name: candidate.name, pubkey: candidate.id, size: 26, imageStore: vm.imageStore)
+                                Text(candidate.name).font(.subheadline)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("mention-\(candidate.name)")
+                        if candidate.id != candidates.last?.id { Divider().padding(.leading, 50) }
+                    }
+                }
+                .background(Color(uiColor: .secondarySystemBackground))
+            }
+        }
+    }
+
+    /// Replace the trailing `@query` with the picked name and record its pubkey.
+    private func pickMention(_ candidate: ChannelViewModel.MentionCandidate) {
+        if let range = draft.range(of: "@[\\p{L}0-9_\\-]*$", options: .regularExpression) {
+            draft.replaceSubrange(range, with: "@\(candidate.name) ")
+        }
+        mentionPubkeys.insert(candidate.id)
+    }
+
+    /// Tapping an author's name inserts an @mention into the draft.
+    private func insertMention(pubkey: String, name: String) {
+        if !draft.isEmpty && !draft.hasSuffix(" ") { draft += " " }
+        draft += "@\(name) "
+        mentionPubkeys.insert(pubkey)
     }
 
     @ViewBuilder private var typingIndicator: some View {
@@ -96,6 +152,8 @@ struct ChannelView: View {
 struct MessageRow: View {
     let vm: ChannelViewModel
     let message: Message
+    /// Tapping the author name inserts an @mention (channel timeline only).
+    var onMention: ((String, String) -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -104,7 +162,7 @@ struct MessageRow: View {
                    pubkey: message.pubkey, imageStore: vm.imageStore)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(vm.displayName(message.pubkey)).font(.subheadline).fontWeight(.semibold)
+                    authorName
                     Text(message.createdAt, format: .dateTime.hour().minute())
                         .font(.caption2).foregroundStyle(.secondary)
                 }
@@ -112,6 +170,18 @@ struct MessageRow: View {
                 ReactionsRow(vm: vm, messageID: message.id)
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder private var authorName: some View {
+        let name = vm.displayName(message.pubkey)
+        if let onMention {
+            Button { onMention(message.pubkey, name) } label: {
+                Text(name).font(.subheadline).fontWeight(.semibold)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text(name).font(.subheadline).fontWeight(.semibold)
         }
     }
 }
