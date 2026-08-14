@@ -7,6 +7,9 @@ struct LiveChannelListView: View {
     @State private var workspace: LiveWorkspace
     @State private var path: [ChannelMeta] = []
     @State private var showAddCommunity = false
+    @State private var railOpen = false
+
+    private let railWidth: CGFloat = 76
 
     init(identity: BuzzIdentity, relayURL: URL) {
         _workspace = State(initialValue: LiveWorkspace(identity: identity, relayURL: relayURL))
@@ -14,33 +17,61 @@ struct LiveChannelListView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            HStack(spacing: 0) {
-                CommunityRail(onAdd: { showAddCommunity = true }, onSwitch: switchTo)
+            ZStack(alignment: .leading) {
                 channelList
-            }
-            .navigationTitle(model.currentCommunity?.name ?? "Channels")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: ChannelMeta.self) { channel in
-                ChannelView(vm: workspace.viewModel(for: channel))
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if let npub = model.identity?.npub { Text(npub) }
-                        Button("Leave community") {
-                            workspace.stop()
-                            model.leaveCurrent()
-                        }
-                        Button("Forget identity", role: .destructive) {
-                            workspace.stop()
-                            model.forgetIdentity()
-                        }
-                    } label: {
-                        Avatar(emoji: "🫵", pubkey: model.identity?.publicHex ?? "", size: 28)
+                    .navigationTitle(model.currentCommunity?.name ?? "Channels")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationDestination(for: ChannelMeta.self) { channel in
+                        ChannelView(vm: workspace.viewModel(for: channel))
                     }
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { setRail(true) } label: { Image(systemName: "sidebar.left") }
+                                .accessibilityIdentifier("openRail")
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Menu {
+                                if let npub = model.identity?.npub { Text(npub) }
+                                Button("Leave community") {
+                                    workspace.stop()
+                                    model.leaveCurrent()
+                                }
+                                Button("Forget identity", role: .destructive) {
+                                    workspace.stop()
+                                    model.forgetIdentity()
+                                }
+                            } label: {
+                                Avatar(emoji: "🫵", pubkey: model.identity?.publicHex ?? "", size: 28)
+                            }
+                        }
+                    }
+
+                // Dim backdrop over the list when the rail is open.
+                if railOpen {
+                    Color.black.opacity(0.25)
+                        .ignoresSafeArea()
+                        .onTapGesture { setRail(false) }
+                        .transition(.opacity)
                 }
+
+                // The rail slides in from the left.
+                CommunityRail(onAdd: { showAddCommunity = true }, onSwitch: switchTo)
+                    .frame(width: railWidth)
+                    .offset(x: railOpen ? 0 : -railWidth)
             }
             .sheet(isPresented: $showAddCommunity) { AddCommunityView() }
+            .onAppear {
+                if ProcessInfo.processInfo.arguments.contains("-uitestOpenRail") { railOpen = true }
+            }
+            // Swipe right to open, left to close.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24)
+                    .onEnded { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        if value.translation.width > 60 { setRail(true) }
+                        else if value.translation.width < -60 { setRail(false) }
+                    }
+            )
         }
         .task { workspace.start() }
         .onChange(of: workspace.connected) { _, connected in
@@ -75,9 +106,14 @@ struct LiveChannelListView: View {
     }
 
     private func switchTo(_ community: Community) {
+        setRail(false)
         guard community.id != model.currentCommunity?.id else { return }
         workspace.stop()
         model.switchTo(community)
+    }
+
+    private func setRail(_ open: Bool) {
+        withAnimation(.snappy) { railOpen = open }
     }
 }
 
