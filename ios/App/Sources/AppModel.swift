@@ -23,6 +23,9 @@ final class AppModel {
     var identity: BuzzIdentity?
     var errorMessage: String?
 
+    /// NIP-11 name/icon per community host (for the rail).
+    let communityMeta = CommunityMetaStore()
+
     /// Joined communities (persisted).
     private(set) var communities: [Community] = []
     /// The active community's relay URL (drives the live UI).

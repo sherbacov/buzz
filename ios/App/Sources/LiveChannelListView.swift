@@ -14,32 +14,16 @@ struct LiveChannelListView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
-                if !workspace.connected {
-                    ContentUnavailableView {
-                        ProgressView()
-                    } description: {
-                        Text("Connecting to the relay…")
-                    }
-                } else if workspace.channels.isEmpty {
-                    ContentUnavailableView("No channels", systemImage: "tray",
-                                           description: Text("You don't have access to any channels yet."))
-                } else {
-                    List(workspace.channels) { channel in
-                        NavigationLink(value: channel) {
-                            LiveChannelRow(channel: channel, unread: workspace.isUnread(channel.id))
-                        }
-                        .accessibilityIdentifier("channel-\(channel.name)")
-                    }
-                    .listStyle(.plain)
-                }
+            HStack(spacing: 0) {
+                CommunityRail(onAdd: { showAddCommunity = true }, onSwitch: switchTo)
+                channelList
             }
+            .navigationTitle(model.currentCommunity?.name ?? "Channels")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ChannelMeta.self) { channel in
                 ChannelView(vm: workspace.viewModel(for: channel))
             }
             .toolbar {
-                ToolbarItem(placement: .principal) { communitySwitcher }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if let npub = model.identity?.npub { Text(npub) }
@@ -69,23 +53,25 @@ struct LiveChannelListView: View {
         }
     }
 
-    private var communitySwitcher: some View {
-        Menu {
-            ForEach(model.communities) { community in
-                Button { switchTo(community) } label: {
-                    Label(community.name,
-                          systemImage: community.id == model.currentCommunity?.id ? "checkmark" : "number")
+    @ViewBuilder private var channelList: some View {
+        if !workspace.connected {
+            ContentUnavailableView {
+                ProgressView()
+            } description: {
+                Text("Connecting to the relay…")
+            }
+        } else if workspace.channels.isEmpty {
+            ContentUnavailableView("No channels", systemImage: "tray",
+                                   description: Text("You don't have access to any channels yet."))
+        } else {
+            List(workspace.channels) { channel in
+                NavigationLink(value: channel) {
+                    LiveChannelRow(channel: channel, unread: workspace.isUnread(channel.id))
                 }
+                .accessibilityIdentifier("channel-\(channel.name)")
             }
-            Divider()
-            Button { showAddCommunity = true } label: { Label("Add community…", systemImage: "plus") }
-        } label: {
-            HStack(spacing: 4) {
-                Text(model.currentCommunity?.name ?? "Community").font(.headline)
-                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
-            }
+            .listStyle(.plain)
         }
-        .accessibilityIdentifier("communitySwitcher")
     }
 
     private func switchTo(_ community: Community) {
